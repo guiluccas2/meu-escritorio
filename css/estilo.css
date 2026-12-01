@@ -86,6 +86,7 @@ tr[data-href]{cursor:pointer}tr[data-href]:hover td{background:var(--priSoft)}
 .li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
 .li:last-child{border-bottom:0}
 .li .grow{flex:1;min-width:0}
+.li.pubFoco,.card.pubFoco{outline:2px solid var(--warn);outline-offset:2px;border-radius:8px;background:var(--warnSoft);padding-left:8px;padding-right:8px;scroll-margin-top:70px}
 .li .sub{font-size:13px;color:var(--muted)}
 /* tela inicial: atrasado = vermelho · do dia = laranja (--hoje) · próximos = cor normal; sessão em julgamento agora = verde */
 .li.late b,.li.late b a{color:var(--bad)}.li.today b,.li.today b a{color:var(--hoje)}.li.ativo b,.li.ativo b a{color:var(--ok)}

@@ -140,8 +140,16 @@ function monBannerProc(id){
   const n = db.monitor.filter(m => m.status === 'nova' && monProc(m)?.id === id);
   if(!n.length) return '';
   const np = n.filter(m => m.tipo === 'publicacao').length, nm = n.length - np;
-  return `<div class="card" style="border-color:var(--warn);background:var(--warnSoft);padding:10px 14px">📰 ${[np ? `<b>${np}</b> publicação(ões) nova(s)` : '', nm ? `<b>${nm}</b> movimentação(ões) a confirmar` : ''].filter(Boolean).join(' e ')} neste processo. <a href="#/publicacoes" data-act="tab" data-g="mon" data-tab="${np ? 'pub' : 'mov'}">Ver ›</a></div>`;
+  return `<div class="card" style="border-color:var(--warn);background:var(--warnSoft);padding:10px 14px">📰 ${[np ? `<b>${np}</b> publicação(ões) nova(s)` : '', nm ? `<b>${nm}</b> movimentação(ões) a confirmar` : ''].filter(Boolean).join(' e ')} neste processo. <a href="#/publicacoes" data-act="pubIr" data-proc="${esc(id)}" data-tab="${np ? 'pub' : 'mov'}">Ver ›</a></div>`;
 }
+// “Ver ›” do aviso no processo: abre Publicações já na(s) publicação(ões) novas daquele processo (rola até a primeira e destaca)
+let pubFoco = null;   // {proc, ids:Set, rolar}
+function pubFocoDe(it){ return !!(pubFoco && pubFoco.ids.has(it.id)); }
+function pubFocoRolar(){
+  if(!pubFoco || !pubFoco.rolar) return; pubFoco.rolar = false;
+  setTimeout(() => { const el = document.querySelector('#view .pubFoco'); if(el) el.scrollIntoView({block:'start'}); }, 0);
+}
+window.addEventListener('hashchange', () => { if(!naTelaPub()) pubFoco = null; });
 // texto que chega com quebra de linha fixa (DJEN/Recorte quebram a cada ~65 letras): junta as linhas do mesmo parágrafo
 // para o texto ocupar a largura toda (só na tela; o texto guardado não muda). Linha curta = fim de parágrafo/título: mantém a quebra
 // linha terminada num endereço (link de audiência etc.) e a seguinte continua esse endereço: o 1º pedaço da linha seguinte tem cara de
@@ -168,7 +176,8 @@ function pubItem(it){
   const pr = monProc(it), nova = it.status === 'nova';
   const emTxt = it.lidaEm ? ' em ' + fmtD(String(it.lidaEm).slice(0, 10)) : '';
   const st = {lida:`<span class="tag grey">lida${emTxt}</span>`, ignorada:`<span class="tag grey">ignorada${emTxt}</span>`, registrada:'<span class="tag ok">andamento registrado</span>', prazo:'<span class="tag ok">prazo criado</span>'}[it.status] || '';
-  return `<div class="li"><div class="grow">
+  return `<div class="li${pubFocoDe(it) ? ' pubFoco' : ''}" id="pub_${esc(it.id)}"><div class="grow">
+    ${pubFocoDe(it) ? '<div class="small" style="color:var(--warn);font-weight:600;margin-bottom:4px">👉 Publicação nova do processo que você abriu</div>' : ''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${pr ? `<a href="#/processo/${pr.id}"><b>${esc(procLabel(pr))}</b></a>` : `<b>${esc(it.numero || 's/ nº')}</b> <span class="tag warn">processo não cadastrado</span>`}
       <span class="tag grey">${esc(it.tribunal)}</span><span class="tag grey" title="Onde foi encontrada">${esc(typeof pubFontes === 'function' ? pubFontes(it) : it.fonte || 'DJEN')}</span>${it.outraParte ? '<span class="tag warn" title="Encontrada pelo número do processo; o texto não cita seu nome nem sua OAB">não cita você</span>' : ''}${typeof RS_CORTADO !== 'undefined' && RS_CORTADO.test(it.texto || '') && /Recorte/.test(typeof pubFontes === 'function' ? pubFontes(it) : it.fonte || '') ? '<span class="tag warn" title="O site do Recorte mostrou só o começo; o robô traz o texto inteiro na próxima leitura. Confira no Recorte se precisar agora.">✂ texto incompleto</span>' : ''}${it.cancelada ? '<span class="tag bad">cancelada</span>' : ''}${st}</div>
     ${it.orgao || it.titulo ? `<div class="sub">${esc([it.orgao, it.titulo].filter(Boolean).join(' · '))}</div>` : ''}
@@ -206,7 +215,7 @@ VIEWS.publicacoes = () => {
     body = (!c.roboUrl ? `<div class="card" style="background:var(--warnSoft)">Para receber as movimentações do DataJud, configure o <b>robô</b> (Google Apps Script) em <a href="#" data-act="monConfig">⚙️ Configurar</a>.</div>` : '')
       + `<p class="small muted"><span class="tag grey">DataJud</span> vem do CNJ, trazido pelo robô uma vez por dia, e pode atrasar dias ou semanas. <span class="tag ok">Tribunal</span> vem da consulta nos sites dos tribunais pelo navegador (<a href="#/navegador">🌐 atualizar pelo navegador</a>). Confirme para virar andamento do processo.</p>`
       + (Object.keys(grupos).map(k => { const its = grupos[k].sort((a, b) => String(b.data || '').localeCompare(String(a.data || ''))), pr = monProc(its[0]);
-        return `<div class="card"><h2>${pr ? `<a href="#/processo/${pr.id}">${esc(procLabel(pr))}</a>` : esc(its[0].numero)}<span class="sp"></span><button class="mini" data-act="movConfirmarTodas" data-k="${esc(k)}">✔ confirmar todas (${its.length})</button><button class="mini" data-act="movDescartarTodas" data-k="${esc(k)}">descartar todas</button></h2>${its.map(pubItemSeguro).join('')}</div>`; }).join('')
+        return `<div class="card${pubFoco && pr && pubFoco.proc === pr.id ? ' pubFoco' : ''}"><h2>${pr ? `<a href="#/processo/${pr.id}">${esc(procLabel(pr))}</a>` : esc(its[0].numero)}<span class="sp"></span><button class="mini" data-act="movConfirmarTodas" data-k="${esc(k)}">✔ confirmar todas (${its.length})</button><button class="mini" data-act="movDescartarTodas" data-k="${esc(k)}">descartar todas</button></h2>${its.map(pubItemSeguro).join('')}</div>`; }).join('')
       || '<div class="empty">Nenhuma movimentação nova.</div>');
   }
   window._pubList = tab === 'hist' ? [] : pubs;
@@ -221,6 +230,7 @@ VIEWS.publicacoes = () => {
     body = `<div class="toolbar">${C('pub', '📰 Publicações')}${C('lida', '✔ Lidas')}${C('ignorada', 'Ignoradas')}${C('mov', '⚖️ Movimentações')}${C('tudo', 'Tudo')}<input type="search" id="pubHistQ" placeholder="Buscar nº do processo ou texto" value="${esc(H.q)}"></div>
       <p class="small muted" style="margin-top:-6px">As marcadas por último aparecem primeiro. Marcou sem querer? Use “↩ voltar para novas”.</p>`
       + (h.length ? limitar('pubHist', h, pubItemSeguro, 50) : `<div class="empty">${q ? 'Nada encontrado.' : 'Nada tratado ainda.'}</div>`); }
+  if(tab !== 'hist') pubFocoRolar();
   const linha = (rot, ult, err) => `${rot}: ${err ? `<b style="color:var(--bad)">⚠️ ${esc(err)}</b>` : 'ok'} · última busca ${monEm(ult)}`;
   return `<h1>📰 Publicações e andamentos<span class="sp"></span><a class="btn" href="#/navegador">🌐 Atualizar pelo navegador</a><button class="btn" data-act="monBuscar">🔄 Buscar agora</button><button class="btn" data-act="pubImportar" title="Colar o texto do e-mail ou da tela do Recorte Digital da OAB (ou usar o botão do navegador)">📥 Importar recorte</button>${relMenu('pubs')}<button class="btn" data-act="monConfig">⚙️ Configurar</button></h1>
   <div class="small muted" style="margin:-6px 0 12px">${c.ativo ? linha(`DJEN (OAB ${c.oabs.map(o => esc(o.numero + '/' + o.uf)).join(', ')})`, L.djenUlt, L.djenErro) : 'DJEN: busca desligada'}
@@ -245,6 +255,8 @@ Object.assign(A, {
   monTodasLidas: d => { const l = monNovas(d.tipo); if(!l.length || !confirm(`Marcar ${l.length} publicação(ões) como lidas?`)) return; const em = nowLocal(), ids = l.map(m => m.id);
     l.forEach(m => { m.status = 'lida'; m.lidaEm = em; }); save(); render();
     toastDesfazer(`${ids.length} publicação(ões) marcada(s) como lidas`, () => { ids.forEach(id => { const m = byId('monitor', id); if(m){ m.status = 'nova'; m.lidaEm = ''; } }); save(); render(); }); },
+  pubIr: d => { const ids = new Set(db.monitor.filter(m => m.status === 'nova' && monProc(m)?.id === d.proc && (d.tab === 'pub' ? m.tipo === 'publicacao' : m.tipo !== 'publicacao')).map(m => m.id));
+    tabs.mon = d.tab; pubFoco = {proc:d.proc, ids, rolar:true}; },
   pubHistTipo: d => { pubHistF.tipo = d.k; render(); },
   pubAnd: d => { const it = byId('monitor', d.id); if(!it) return; const pr = monProc(it);
     // registrar andamento / criar prazo NÃO tiram a publicação das novas: só “✔ marcar como lida” tira (pedido do usuário)
