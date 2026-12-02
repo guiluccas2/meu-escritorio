@@ -21,11 +21,21 @@ function relGerar(f, formato){
     const txt = secoes.map(s => [...(s.titulo && secoes.length > 1 ? [q(s.titulo)] : []), s.colunas.map(c => q(c[0])).join(';'), ...s.linhas.map(r => s.colunas.map(c => q(c[1](r))).join(';'))].join('\r\n')).join('\r\n\r\n');
     download(nome + '.csv', '﻿' + txt, 'text/csv;charset=utf-8'); return toast('📊 Planilha gerada (abre no Excel)'); }
   const html = f.htmlPronto || relDoc(f);
+  if(formato === 'doc' && /src="data:image\//.test(html)){ download(nome + '.doc', relMhtml(html), 'application/msword'); return toast('📝 Arquivo do Word gerado'); }
   if(formato === 'doc'){ download(nome + '.doc', '﻿' + html.replace('<html lang="pt-BR">', '<html lang="pt-BR" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">'), 'application/msword'); return toast('📝 Arquivo do Word gerado'); }
   const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
   fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
   setTimeout(() => { try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){ toast('Não foi possível abrir a impressão'); } setTimeout(() => fr.remove(), 60000); }, 250);
   toast('📄 Escolha “Salvar como PDF” na janela de impressão');
+}
+// Word com imagens: pacote MHTML (multipart/related) — cada data:image vira uma parte com Content-Location, o HTML vai em base64 (UTF-8)
+function relMhtml(html){
+  const B = '----=_Parte_MeuEscritorio', partes = []; let n = 0;
+  html = html.replace('<html lang="pt-BR">', '<html lang="pt-BR" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">')
+    .replace(/src="data:(image\/[a-z+]+);base64,([^"]+)"/g, (m, tipo, b64) => { const loc = `file:///C:/meu-escritorio/img${++n}.${tipo.split('/')[1].replace('+xml', '')}`; partes.push({tipo, b64, loc}); return `src="${loc}"`; });
+  const b64 = t => btoa(unescape(encodeURIComponent(t))).replace(/.{76}/g, '$&\r\n'), q = s => s.replace(/.{76}/g, '$&\r\n');
+  return ['MIME-Version: 1.0', `Content-Type: multipart/related; boundary="${B}"; type="text/html"`, '', `--${B}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', 'Content-Location: file:///C:/meu-escritorio/ficha.htm', '', b64(html),
+    ...partes.flatMap(x => [`--${B}`, `Content-Type: ${x.tipo}`, 'Content-Transfer-Encoding: base64', `Content-Location: ${x.loc}`, '', q(x.b64)]), `--${B}--`, ''].join('\r\n');
 }
 const relMenu = (k, rot = '📄 Relatório') => `<details class="relMenu noprint"><summary class="btn">${rot} ▾</summary><div><button class="mini" data-act="rel" data-k="${k}" data-f="pdf">📄 PDF / imprimir</button><button class="mini" data-act="rel" data-k="${k}" data-f="xls">📊 Excel</button><button class="mini" data-act="rel" data-k="${k}" data-f="doc">📝 Word</button></div></details>`;
 A.rel = (d, el) => { el.closest('details')?.removeAttribute('open'); const fn = REL_FONTES[d.k]; if(fn) relGerar(fn(d), d.f); };
@@ -145,13 +155,15 @@ function cmpFichaHtml(lista){
   const L = (r, v) => v ? `<tr><td>${esc(r)}</td><td>${v}</td></tr>` : '', bloco = (t, linhas) => linhas.replace(/\s/g, '') ? `<h2>${t}</h2><table class="kv">${linhas}</table>` : '';
   const pessoaTxt = id => { const x = byId('pessoas', id); if(!x) return ''; const tel = (typeof telsDe === 'function' ? telsDe(x) : []).map(t => t.numero).filter(Boolean)[0] || x.telefone || '';
     return esc(x.nome) + (tel ? ` · ☎ ${esc(tel)}` : '') + (x.email ? ` · ${esc(x.email)}` : ''); };
+  // cabeçalho: logo do escritório (LOGO, js/logo.js) — tabela + width/height para o Word respeitar o tamanho
+  const cab = typeof LOGO === 'string' && LOGO ? `<table class="cab"><tr><td><img src="${LOGO}" width="210" height="64" alt="Logo do escritório"></td><td class="cabD">Ficha do compromisso</td></tr></table>` : '';
   const ficha = p => {
     const pr = byId('processos', p.processoId), cliId = p.pessoaId || pr?.clienteId, np = pr ? nomesPolos(pr) : null, pc = pr ? poloCliente(pr) : '';
     const polo = k => pr ? [...(pc === k ? [pessoaNome(pr.clienteId) + ' (cliente)'] : []), ...(pr.partes || []).filter(x => x.polo === k).map(x => pessoaNome(x.pessoaId))].filter(Boolean).map(esc).join('<br>') : '';
     const quando = p.data ? `<b>${fmtD(p.data)}</b> (${new Date(p.data + 'T12:00').toLocaleDateString('pt-BR', {weekday:'long'})})${p.dataFim && p.dataFim !== p.data ? ' a ' + fmtD(p.dataFim) : ''}${horaTxt(p) ? ` · <b>${esc(horaTxt(p))}</b>` : ''}` : 'sem data';
     const ua = pr ? db.andamentos.filter(a => a.processoId === pr.id && a.data).sort(byDateDesc('data'))[0] : null;
     const tests = pr && (ehAud(p) || p.tipo === 'Audiência') ? (pr.testemunhas || []).filter(t => !['Dispensada', 'Substituída'].includes(t.situacao)) : [];
-    return `<section class="ficha"><h1>${esc(p.tipo || 'Compromisso')}${p.subtipo ? ' — ' + esc(p.subtipo) : ''}</h1><div class="sub">${esc(p.titulo || '')}</div>
+    return `<section class="ficha">${cab}<h1>${esc(p.tipo || 'Compromisso')}${p.subtipo ? ' — ' + esc(p.subtipo) : ''}</h1><div class="sub">${esc(p.titulo || '')}</div>
       ${bloco('📅 Compromisso', L('Data / hora', quando) + L('Prazo fatal', p.dataFatal ? `<b>${fmtD(p.dataFatal)}</b>` : '') + L('Modalidade', esc(p.modalidade || '')) + L('Plataforma', esc(p.plataforma || ''))
         + L('Local', esc(p.local || '')) + L('Sala / andar', esc(p.sala || '')) + L('Link', esc(p.audLink || '')) + L('ID da sala', esc(p.audId || '')) + L('Senha', esc(p.audSenha || ''))
         + L('Situação', esc(p.situacao || (p.concluido ? 'Realizado' : 'Pendente'))) + L('Observações', p.obs ? nl2br(p.obs) : ''))}
@@ -169,7 +181,7 @@ function cmpFichaHtml(lista){
   const tit = lista.length === 1 ? `${lista[0].tipo || 'Compromisso'} ${lista[0].data ? fmtD(lista[0].data) : ''}` : `${lista.length} compromissos`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(tit)}</title><style>body{font:12pt/1.45 Arial,sans-serif;color:#111;margin:18px}h1{font-size:16pt;margin:0 0 2px}h2{font-size:13pt;margin:14px 0 4px;border-bottom:1px solid #bbb;padding-bottom:2px}
     .sub{font-size:13pt;margin-bottom:6px}table{border-collapse:collapse;width:100%}td,th{font-size:12pt;padding:3px 8px 3px 0;vertical-align:top;text-align:left}.kv td:first-child{color:#555;width:32%}.lst td,.lst th{border:1px solid #ccc;padding:3px 6px}.lst th{background:#eef2f7}
-    .anot{height:150px;background:repeating-linear-gradient(#fff 0 27px,#bbb 27px 28px)}.emit{color:#777;font-size:9pt;margin-top:12px}.ficha{page-break-after:always;break-after:page}.ficha:last-child{page-break-after:auto;break-after:auto}
+    .cab{margin-bottom:10px;border-bottom:1.5px solid #000}.cab td{padding:0 0 8px;vertical-align:bottom}.cab img{height:64px;width:auto}.cabD{text-align:right;color:#555;font-size:10pt}.anot{height:150px;background:repeating-linear-gradient(#fff 0 27px,#bbb 27px 28px)}.emit{color:#777;font-size:9pt;margin-top:12px}.ficha{page-break-after:always;break-after:page}.ficha:last-child{page-break-after:auto;break-after:auto}
     @page{size:A4 portrait;margin:14mm}</style></head><body>${lista.map(ficha).join('')}</body></html>`;
 }
 function cmpImprimir(lista, f = 'pdf'){

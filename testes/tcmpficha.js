@@ -35,6 +35,13 @@ const pe=await p.evaluate(()=>({item:!!document.querySelector(`#view [data-act="
 ok(pe.item&&pe.aud,'cliente: botão no compromisso e “🖨️ audiências” '+JSON.stringify(pe));
 // HTML real (sem o relGerar falso) não quebra
 const real=await p.evaluate(()=>{const h=cmpFichaHtml([_aud,db.prazos.find(x=>!x.processoId)||_aud]);return h.startsWith('<!doctype html>')&&h.includes('page-break-after');});ok(real,'HTML da ficha');
+// logo do escritório no cabeçalho (impressão) e Word em MHTML com a imagem como parte própria
+const lg=await p.evaluate(()=>{const h=cmpFichaHtml([_aud]),m=relMhtml(h),partes=m.split('------=_Parte_MeuEscritorio').length-2;
+ const htmlB64=m.split('Content-Location: file:///C:/meu-escritorio/ficha.htm\r\n\r\n')[1].split('\r\n--')[0].replace(/\r\n/g,'');const dec=decodeURIComponent(escape(atob(htmlB64)));
+ return {logo:h.includes('<img src="'+LOGO+'"'),porFicha:(cmpFichaHtml([_aud,_aud]).match(/class="cab"/g)||[]).length,mhtml:/^MIME-Version: 1\.0\r\nContent-Type: multipart\/related/.test(m),partes,
+  src:dec.includes('src="file:///C:/meu-escritorio/img1.png"')&&m.includes('Content-Location: file:///C:/meu-escritorio/img1.png'),acento:dec.includes('Audiência'),semData:!dec.includes('data:image')};});
+ok(lg.logo&&lg.porFicha===2&&lg.mhtml&&lg.partes===2&&lg.src&&lg.acento&&lg.semData,'logo no cabeçalho de cada ficha e Word (MHTML) com a imagem '+JSON.stringify(lg));
+await p.evaluate(()=>{_ger.length=0;const r=relGerar;});
 fs.writeFileSync(SS+'ficha.html',await p.evaluate(()=>cmpFichaHtml([_aud])));
 // celular: nada vaza dos 390 px
 const c=await abrir({...devices['iPhone 13']});
