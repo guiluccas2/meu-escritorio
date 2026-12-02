@@ -11,13 +11,14 @@ class Rg{constructor(sh,r,c,nr=1,nc=1){Object.assign(this,{sh,r,c,nr,nc});}
   getDisplayValues(){return this.getValues().map(r=>r.map(v=>v instanceof Date?fmtBR(v):String(v)));}
   setValues(a){a.forEach((row,i)=>{const R=this.sh.d[this.r-1+i]=this.sh.d[this.r-1+i]||[];row.forEach((v,j)=>{R[this.c-1+j]=v;});});return this;}
   setValue(v){return this.setValues([[v]]);} protect(){return {setDescription(){return this;},setWarningOnly(){}};}}
-for(const k of ['setFontWeight','setBackground','setFontColor','setWrap','setVerticalAlignment','setNumberFormat','setDataValidation','setNote'])Rg.prototype[k]=function(){return this;};
+for(const k of ['setFontWeight','setBackground','setFontColor','setWrap','setVerticalAlignment','setHorizontalAlignment','setNumberFormat','setNote'])Rg.prototype[k]=function(){return this;};
+Rg.prototype.setDataValidation=function(v){(this.sh.val=this.sh.val||{})[this.c]=v;return this;};
 class Sh{constructor(n){this.n=n;this.d=[];this.maxR=1000;this.maxC=26;}
   getName(){return this.n;} setName(n){this.n=n;} getRange(r,c,nr,nc){return new Rg(this,r,c,nr,nc);}
   getLastRow(){let n=this.d.length;while(n>0&&(this.d[n-1]||[]).every(v=>v===''||v==null))n--;return n;}
   getLastColumn(){return Math.max(0,...this.d.map(r=>{let n=(r||[]).length;while(n>0&&(r[n-1]===''||r[n-1]==null))n--;return n;}));}
   getMaxRows(){return this.maxR;} insertRowsAfter(a,n){this.maxR+=n;} getMaxColumns(){return this.maxC;} insertColumnsAfter(a,n){this.maxC+=n;}
-  setFrozenRows(){} setRowHeight(){} setColumnWidth(){} hideColumns(){} appendRow(a){this.d[this.getLastRow()]=a.slice();}}
+  setFrozenRows(){} setFrozenColumns(n){this.fixasC=n;} setConditionalFormatRules(r){this.regras=r;} getConditionalFormatRules(){return this.regras||[];} setRowHeight(){} setColumnWidth(){} hideColumns(){} appendRow(a){this.d[this.getLastRow()]=a.slice();}}
 const PLAN={};let nP=0;const MAILS=[];
 class Ss{constructor(nome){this.id='planilha'+(++nP)+'_abcdefghijklmnopqrstu';this.nome=nome;this.abas=[new Sh('Página1')];PLAN[this.id]=this;}
   getId(){return this.id;} getUrl(){return 'https://docs.google.com/spreadsheets/d/'+this.id+'/edit';} getName(){return this.nome;}
@@ -29,7 +30,8 @@ const ctx={console,Logger:{log(){}},Date,
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   ContentService:{createTextOutput:t=>({getContent:()=>t,setMimeType(){return this;}}),MimeType:{JSON:'json',JAVASCRIPT:'js'}},
   ScriptApp:{getScriptId:()=>'ID_DO_SCRIPT'},Session:{getEffectiveUser:()=>({getEmail:()=>'conta@robo.test'})},MailApp:{getRemainingDailyQuota:()=>100,sendEmail:o=>MAILS.push(o)},
-  SpreadsheetApp:{create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>chain()}};
+  SpreadsheetApp:{create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>{const v={};const b={requireValueInList:l=>{v.lista=l;return b;},requireDate:()=>b,setAllowInvalid:()=>b,setHelpText:()=>b,build:()=>v};return b;},
+    newConditionalFormatRule:()=>{const r={};const b={whenTextEqualTo:t=>{r.t=t;return b;},setBackground:c=>{r.bg=c;return b;},setFontColor:c=>{r.fg=c;return b;},setRanges:a=>{r.col=a[0].c;return b;},build:()=>r};return b;}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/../robo/robo-escritorio.gs','utf8'),ctx);
 const robo=corpoTxt=>{const c=JSON.parse(corpoTxt);const o=c._get?vm.runInContext('doGet0_',ctx)({parameter:{...c,token:'tk'}}):vm.runInContext('doPost0_',ctx)({postData:{contents:JSON.stringify({...c,token:'tk'})}});return o.getContent();};
 // helpers da planilha: linha por título, como o marketing preencheria
@@ -53,6 +55,9 @@ ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 11');
 const pl=await p.evaluate(async()=>{const r=await lpCriar();return {id:r.id,cfg:lpCfg().id};});
 const C=cab(pl.id);ok(C.join('|')==='Data|Nome|Telefone / WhatsApp|Cidade / UF|Origem|Área|Motivo da procura|Observações|Etapa|Último contato|Próximo contato|Motivo da perda|No sistema|ID (não mexer)','colunas da planilha nova: '+C.join('|'));
 ok(!C.some(h=>/e-?mail|indicado/i.test(h)),'sem E-mail e sem Indicado por');
+{const sh=PLAN[pl.id].abas[0],rg=sh.regras||[],cor=(col,t)=>rg.find(r=>r.col===col&&r.t===t);
+ ok(cor(9,'Fechado')?.bg==='#0b8043'&&cor(9,'Perdido')?.bg==='#a61c00'&&cor(5,'Google')?.bg==='#fff2cc'&&cor(5,'Site')?.bg&&cor(12,'Sem resposta')&&rg.some(r=>r.col===6),'cores por valor: etapa, origem, área, motivo da perda ('+rg.length+' regras)');
+ ok((sh.val[5]?.lista||[]).includes('Google')&&(sh.val[6]?.lista||[]).length>0&&sh.fixasC===2,'listas suspensas e colunas Data/Nome fixas');}
 let L=linhas(pl.id);ok(L.length===1&&L[0].Nome==='Carlos Já Cadastrado'&&L[0].Etapa==='Aguardando cliente'&&/^✔ /.test(L[0]['No sistema'])&&L[0]['ID (não mexer)'],'lead que já existia foi para a planilha '+JSON.stringify(L[0]));
 // 2) marketing preenche linhas: uma nova e uma do Carlos (telefone em outro formato)
 const hoje=await p.evaluate(()=>today());
@@ -140,6 +145,9 @@ ok(await p.evaluate(()=>!!document.querySelector('#view h1 [data-act="leadPlan"]
 await p.evaluate(()=>A.leadPlan());await p.waitForTimeout(200);ok(/Planilha de leads/.test(await tit())&&!!(await p.$('#lpBuscar')),'tela da planilha');
 await p.evaluate(()=>mForm.querySelectorAll('details').forEach(d=>d.open=true));await p.fill('[name=fuDias]','3, 7');await p.fill('[name=fuMax]','2');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(200);
 ok(await p.evaluate(()=>JSON.stringify(leadFUCfg())==='{"dias":[3,7],"max":2}'),'intervalos do follow-up configuráveis');
+// 8c) lista mudou (motivo da procura novo) → as cores/listas da planilha são refeitas sozinhas na próxima atualização
+await p.evaluate(()=>{upsert('leads',{nome:'Assunto Novo',status:'Em atendimento',assunto:'Usucapião'});});await p.evaluate(()=>lpSync(true));
+ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].abas[0].regras||[]).some(r=>r.col===7&&r.t==='Usucapião'),'motivo da procura novo entrou na lista e ganhou cor');
 // 9b) “🔎 Onde está o meu robô?” (Publicações › Configurar): links diretos (robô 11) + e-mail para a conta onde o robô roda
 await p.evaluate(()=>A.monConfig());await p.waitForTimeout(250);await p.click('#roboOnde');await p.waitForTimeout(600);
 const onde=await p.evaluate(()=>({txt:document.getElementById('roboOndeR').innerText,href:document.querySelector('#roboOndeR a')?.href||''}));

@@ -57,6 +57,7 @@ async function lpBuscar(motivo){
       sincronizarLembreteLead(byId('leads', l.id)); ix.add(l); novos++; });
     if(novos || ligados){ save(); await lpSync(true); }
     setLpEst({ult:Date.now(), erro:'', novos, ligados, nomePlan:r.nome || ''});
+    try{ await lpEstilo(); }catch(e){}   // 1ª vez com o robô novo (ou lista mudou): aplica as cores na planilha
     if(r.temId === false) setLpEst({erro:'a planilha não tem a coluna “ID (não mexer)” — sem ela o sistema não marca as linhas importadas'});
   }catch(e){ erro = /fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message; setLpEst({ult:Date.now(), erro}); }
   finally{ lpBusy = false; }
@@ -90,17 +91,31 @@ async function lpSync(agora){
         const ok = new Set((r.linhas || []).map(x => x.id));
         lote.forEach(it => { if(!ok.has(it.id)) return; const l = byId('leads', it.id); if(l){ l.planId = c.id; delete l.planLinha; delete l.planLinhaNome; } env[it.id] = assina(it); enviados++; }); }
       db.meta.leadPlanEnv = env; if(enviados) save(); setLpEst({syncEm:Date.now(), syncErro:''});
+      try{ await lpEstilo(); }catch(e){ setLpEst({syncErro:'cores da planilha: ' + e.message}); }   // lista nova (origem, assunto, motivo…) → refaz as cores
     }catch(e){ setLpEst({syncEm:Date.now(), syncErro:/fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message}); }
     return {enviados};
   })();
   try{ return await lpSyncRod; } finally{ lpSyncRod = null; }
 }
 
+/* ----- visual da planilha: cores por valor + listas suspensas (robô `leadsEstilo_`); refeito sozinho quando uma lista muda ----- */
+function lpEstiloDados(){
+  const freq = new Map(); db.leads.forEach(l => { const a = String(l.assunto || '').trim(); if(a) freq.set(a, (freq.get(a) || 0) + 1); });
+  const motivos = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR')).slice(0, 60).map(x => x[0]).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  return {origens:OPT.origemLead, areas:OPT.area, motivos, etapas:OPT.statusLead, perdas:OPT.motivoPerda}; }
+async function lpEstilo(forcar){
+  const c = lpCfg(); if(!c.id) return null;
+  const dados = lpEstiloDados(), h = JSON.stringify(dados);
+  if(!forcar && c.estiloHash === h) return null;
+  const r = await lpRobo({leadsEstilo:{id:c.id, ...dados}});
+  if(r.regras == null) throw new Error(`o robô ainda não sabe colorir a planilha — atualize-o para a versão ${LP_VER}`);
+  setLpCfg({estiloHash:h}); return r;
+}
 /* ----- criar a planilha nova (pelo robô, no Drive do usuário) ----- */
 async function lpCriar(){
   if(!(await lpVersaoOk())) throw new Error(`atualize o robô para a versão ${LP_VER} antes (cole o código novo no Apps Script, rode “autorizarPlanilhaLeads” e crie uma Nova versão da implantação)`);
-  const r = await lpRobo({leadsCriar:{nome:'Leads — escritório', origens:OPT.origemLead, areas:OPT.area}});
-  setLpCfg({id:r.id, url:r.url, nome:r.nome || 'Leads — escritório', criadaEm:today()}); db.meta.leadPlanEnv = {}; db.leads.forEach(l => { delete l.planId; }); save();
+  const dados = lpEstiloDados(), r = await lpRobo({leadsCriar:{nome:'Leads — escritório', ...dados}});
+  setLpCfg({id:r.id, url:r.url, nome:r.nome || 'Leads — escritório', criadaEm:today(), estiloHash:JSON.stringify(dados)}); db.meta.leadPlanEnv = {}; db.leads.forEach(l => { delete l.planId; }); save();
   await lpSync(true); return r;
 }
 
@@ -149,7 +164,7 @@ function formLeadPlan(){
   openForm({title:'📊 Planilha de leads (marketing)', data:{url:c.url || '', antiga:'', fuDias:fu.dias.join(', '), fuMax:fu.max},
     fields:[{type:'html', html:`<div class="lpSit" style="margin:-4px 0 10px">${sit}</div>
       <div class="small muted" style="margin-bottom:8px">Como funciona: cada linha nova (com Nome) vira um lead em “Em atendimento”, com a tarefa “📞 Primeiro contato” para o mesmo dia. Telefone igual a um lead que já existe não duplica. As colunas cinza (Etapa, Último contato, Próximo contato, Motivo da perda, No sistema) são atualizadas pelo sistema. Precisa do robô do Google na versão ${LP_VER}.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">${c.id ? '<button type="button" class="btn primary" id="lpBuscar">📥 Buscar leads agora</button><button type="button" class="btn" id="lpEnviar">🔄 Atualizar a planilha agora</button>' : '<button type="button" class="btn primary" id="lpCriar">✨ Criar a planilha nova no meu Drive</button>'}</div>`},
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">${c.id ? '<button type="button" class="btn primary" id="lpBuscar">📥 Buscar leads agora</button><button type="button" class="btn" id="lpEnviar">🔄 Atualizar a planilha agora</button><button type="button" class="btn" id="lpCores" title="Cores por etapa, origem, área, motivo da procura e motivo da perda; listas suspensas; colunas centralizadas">🎨 Refazer cores e listas</button>' : '<button type="button" class="btn primary" id="lpCriar">✨ Criar a planilha nova no meu Drive</button>'}</div>`},
       {type:'grupo', label:'🔗 Usar uma planilha que já existe', fechado:!!c.id},
       {k:'url', label:'Link da planilha de leads', full:true, ph:'https://docs.google.com/spreadsheets/d/…'},
       {type:'html', html:'<div class="small muted">A primeira linha precisa ter os títulos (Nome, Telefone / WhatsApp, … e “ID (não mexer)”). A planilha criada pelo botão acima já vem pronta.</div>'},
@@ -166,6 +181,7 @@ function formLeadPlan(){
         try{ await fn(); }catch(e){ toast('⚠️ ' + e.message); } finally{ b.disabled = false; b.textContent = t; } }; };
       bt('lpCriar', async () => { const r = await lpCriar(); toast('✨ Planilha criada no seu Drive — compartilhe com o marketing'); closeModal(); window.open(r.url, '_blank', 'noopener'); formLeadPlan(); });
       bt('lpBuscar', async () => { await lpBuscar('manual'); closeModal(); formLeadPlan(); });
+      bt('lpCores', async () => { const r = await lpEstilo(true); toast(`🎨 Planilha colorida (${r.regras} regra(s) de cor)`); });
       bt('lpEnviar', async () => { const r = await lpSync(true); toast(lpEst().syncErro ? '⚠️ ' + lpEst().syncErro : `🔄 Planilha atualizada (${r.enviados} lead(s))`); });
       bt('lpAntiga', async () => {
         const pv = await lpImportarAntiga(f.elements.antiga.value), box = f.querySelector('.lpPrev');

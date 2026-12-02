@@ -273,6 +273,7 @@ function doPost0_(e) {
   if (b.leadsLer) return json_(leadsLer_(b.leadsLer));
   if (b.leadsSync) return json_(leadsSync_(b.leadsSync));
   if (b.leadsLerTudo) return json_(leadsLerTudo_(b.leadsLerTudo));
+  if (b.leadsEstilo) return json_(leadsEstilo_(b.leadsEstilo));
   if (b.arqCfg) return json_(arqCfg_(b.arqCfg));
   if (b.arqPasta) { const r = arqPasta_(b.arqPasta); return json_({ ok: true, pasta: { id: r.id, url: r.url, caminho: r.caminho } }); }
   if (b.arqEnviar) return json_(arqEnviar_(b.arqEnviar));
@@ -998,12 +999,51 @@ function leadsCriar_(o) {
   const lista = (col, v) => { if (v && v.length) sh.getRange(2, col, L - 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(v, true).setAllowInvalid(true).build()); };
   lista(5, o.origens || []); lista(6, o.areas || []);
   sh.getRange(2, 8, L - 1, 1).setWrap(true); sh.getRange(2, 7, L - 1, 1).setWrap(true);
-  sh.getRange(2, 9, L - 1, 6).setBackground('#eef0f3').setFontColor('#374151');
+  sh.getRange(2, 9, L - 1, 6).setBackground('#f3f4f6').setFontColor('#374151');
   sh.getRange(1, 9).setNote('Colunas cinza: preenchidas automaticamente pelo sistema do escritório. Não precisa (nem deve) editar.');
   sh.getRange(1, 2).setNote('Para um lead novo, preencha pelo menos o Nome (e de preferência o Telefone). O sistema importa a linha sozinho.');
   sh.hideColumns(14);
   const pr = sh.getRange(1, 9, L, 6).protect().setDescription('Preenchido pelo sistema (Meu Escritório)'); pr.setWarningOnly(true);
+  leadsEstilo_({ id: ss.getId(), origens: o.origens, areas: o.areas, motivos: o.motivos, etapas: o.etapas, perdas: o.perdas });
   return { ok: true, id: ss.getId(), url: ss.getUrl(), nome: ss.getName() };
+}
+// visual da planilha (versão 11): cada opção com a sua cor (formatação condicional por valor — como as “etiquetas” coloridas da planilha antiga),
+// listas suspensas de Origem, Área e Motivo da procura, colunas curtas centralizadas, Data e Nome fixas. Pode rodar de novo: refaz as regras.
+const LEADS_COR_ = {   // [fundo, texto]
+  etapa: { 'Em atendimento': ['#cfe2f3', '#0b3d6e'], 'Reunião agendada': ['#d9d2e9', '#351c75'], 'Aguardando cliente': ['#fff2cc', '#7f6000'], 'Proposta enviada': ['#fce5cd', '#a64d00'],
+    'Follow-up': ['#f4cccc', '#990000'], 'Fechado': ['#0b8043', '#ffffff'], 'Perdido': ['#a61c00', '#ffffff'] },
+  origem: { 'Google': ['#fff2cc', '#7f6000'], 'Site': ['#cfe2f3', '#0b3d6e'], 'Indicação': ['#d9ead3', '#274e13'], 'Instagram': ['#ead1dc', '#741b47'], 'Facebook': ['#c9daf8', '#1c4587'],
+    'WhatsApp': ['#b7e1cd', '#0b5e3a'], 'Cliente antigo': ['#d9d2e9', '#351c75'], 'Outro': ['#e8eaed', '#3c4043'] },
+  perda: { 'Sem resposta': ['#e8eaed', '#3c4043'] }
+};
+const LEADS_PALETA_ = [['#cfe2f3', '#0b3d6e'], ['#fff2cc', '#7f6000'], ['#f4cccc', '#990000'], ['#d9ead3', '#274e13'], ['#d9d2e9', '#351c75'], ['#fce5cd', '#a64d00'],
+  ['#ead1dc', '#741b47'], ['#c9daf8', '#1c4587'], ['#783f04', '#ffffff'], ['#434343', '#ffffff'], ['#134f5c', '#ffffff'], ['#b7e1cd', '#0b5e3a'], ['#e8eaed', '#3c4043']];
+function leadsEstilo_(o) {
+  const ss = SpreadsheetApp.openById(leadsId_(o.id)), sh = leadsAba_(ss), lc = Math.max(sh.getLastColumn(), 1), L = Math.max(sh.getMaxRows(), 2) - 1;
+  const cab = sh.getRange(1, 1, 1, lc).getValues()[0].map(String), m = leadsMapa_(cab);
+  if (m.nome == null) return { ok: false, erro: 'a planilha não tem a coluna “Nome” na primeira linha' };
+  const col = k => m[k] == null ? null : sh.getRange(2, m[k] + 1, L, 1), uniq = a => (a || []).map(x => String(x || '').trim()).filter((x, i, v) => x && v.indexOf(x) === i);
+  // cabeçalho
+  sh.getRange(1, 1, 1, lc).setFontWeight('bold').setBackground('#1f4e79').setFontColor('#ffffff').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+  ['etapa', 'ultimo', 'proximo', 'perda', 'nosis', 'id'].forEach(k => { if (m[k] != null) sh.getRange(1, m[k] + 1).setBackground('#5b6573'); });
+  sh.setFrozenRows(1); try { sh.setFrozenColumns(Math.max(m.nome, m.data == null ? 0 : m.data) + 1); } catch (e) {}
+  // alinhamento: colunas curtas no centro; textos longos à esquerda, com quebra
+  ['data', 'telefone', 'cidade', 'origem', 'area', 'motivo', 'etapa', 'ultimo', 'proximo', 'perda', 'nosis'].forEach(k => { const r = col(k); if (r) r.setHorizontalAlignment('center').setVerticalAlignment('middle'); });
+  ['nome', 'obs'].forEach(k => { const r = col(k); if (r) r.setHorizontalAlignment('left').setVerticalAlignment('middle'); });
+  if (col('obs')) col('obs').setWrap(true);
+  // listas suspensas (aceitam texto novo)
+  const lista = (k, v) => { const r = col(k); if (r && v.length) r.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(v.slice(0, 400), true).setAllowInvalid(true).build()); };
+  const origens = uniq(o.origens), areas = uniq(o.areas), motivos = uniq(o.motivos), etapas = uniq(o.etapas).length ? uniq(o.etapas) : Object.keys(LEADS_COR_.etapa), perdas = uniq(o.perdas);
+  lista('origem', origens); lista('area', areas); lista('motivo', motivos);
+  // cores por valor: substitui as regras desta planilha (refazer não duplica)
+  const regras = [];
+  const pinta = (k, valores, fixas) => { const r = col(k); if (!r) return; let n = 0;
+    valores.forEach(v => { const c = (fixas && fixas[v]) || LEADS_PALETA_[n++ % LEADS_PALETA_.length];
+      regras.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(v).setBackground(c[0]).setFontColor(c[1]).setRanges([r]).build()); }); };
+  pinta('etapa', etapas, LEADS_COR_.etapa); pinta('origem', origens, LEADS_COR_.origem); pinta('area', areas, null); pinta('motivo', motivos, null);
+  pinta('perda', perdas, Object.assign({}, LEADS_COR_.perda, perdas.reduce((a, v) => { if (v !== 'Sem resposta') a[v] = ['#efefef', '#434343']; return a; }, {})));
+  sh.setConditionalFormatRules(regras);
+  return { ok: true, regras: regras.length };
 }
 // linhas com Nome e ainda sem ID (= ainda não estão no sistema)
 function leadsLer_(o) {
