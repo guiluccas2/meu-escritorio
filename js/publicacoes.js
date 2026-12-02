@@ -64,6 +64,29 @@ async function djenBuscar(motivo){
   if(novos.length || motivo === 'manual' || naTelaPub()) renderSeguro(); else updateCounts();
   return {novos:novos.length, erro};
 }
+// “🔎 Onde está o meu robô?”: o próprio robô manda um e-mail para a conta Google onde ele roda (com o caminho para achar o código);
+// do robô 11 em diante ele devolve também os links diretos do código (Apps Script) e da planilha dele
+async function roboOnde(){
+  const out = document.getElementById('roboOndeR'), c = monCfg(), url = (mForm.elements.roboUrl?.value || c.roboUrl || '').trim(), tok = (mForm.elements.roboToken?.value || c.roboToken || '').trim();
+  if(!url || !tok){ out.innerHTML = '<span style="color:var(--bad)">Preencha o endereço e o código de acesso do robô acima: sem eles o app não consegue falar com o robô.</span>'; return; }
+  out.textContent = '⏳ perguntando ao robô…';
+  const chamar = async (params, corpo) => { const r = corpo ? await fetch(url, {method:'POST', body:JSON.stringify({token:tok, ...corpo})}) : await fetch(url + (url.includes('?') ? '&' : '?') + new URLSearchParams({token:tok, ...params}));
+    const j = await r.json(); if(!j.ok) throw new Error(j.erro || 'erro no robô'); return j; };
+  try{
+    let links = '';
+    try{ const r = await chamar({acao:'onde'}); if(r.script) links = `<div>✔ <a href="${esc(r.script)}" target="_blank" rel="noopener"><b>Abrir o código do robô (Apps Script) ↗</b></a>${r.planilha ? ` · <a href="${esc(r.planilha)}" target="_blank" rel="noopener">planilha do robô ↗</a>` : ''}</div><div class="muted">Dica: salve o link do código nos favoritos.</div>`; }catch(e){}
+    await chamar(null, {alerta:{chave:'robo_onde', titulo:'onde está o robô do escritório', texto:`Este e-mail foi enviado pelo próprio robô do escritório (Google Apps Script). Ele roda NESTA conta Google — a mesma que recebeu este e-mail.
+
+Para abrir o código do robô:
+1. Entre em https://script.google.com/home usando ESTA conta (confira a foto/conta no canto superior direito; se tiver várias contas, troque para esta).
+2. O projeto pode estar com o nome “Projeto sem título” (ele foi criado dentro de uma planilha).
+3. Ou: no Google Drive DESTA conta, pesquise por  número CNJ (o app preenche)  — abre a planilha do robô (abas Itens, Processos e Log). Nela, vá em Extensões › Apps Script.
+
+Endereço do robô usado pelo app: ${url}`}});
+    out.innerHTML = links + `<div>📧 O robô enviou um e-mail “⚠️ Meu Escritório: onde está o robô do escritório” para a conta Google onde ele roda — <b>a conta que receber esse e-mail é a conta do robô</b>. Siga as instruções do e-mail (se não aparecer, veja Spam e Promoções; é um e-mail por dia).</div>`;
+  }catch(e){ out.innerHTML = `<span style="color:var(--bad)">⚠️ O robô não respondeu: ${esc(/fetch|network|load|JSON/i.test(e.message) ? 'confira o endereço (precisa terminar em /exec) e a internet' : e.message)}.</span>`; }
+}
+document.addEventListener('click', e => { if(e.target.closest('#roboOnde')){ e.preventDefault(); roboOnde(); } });
 async function roboChamar(params, corpo){
   const c = monCfg(); if(!c.roboUrl || !c.roboToken) throw new Error('robô não configurado');
   const r = corpo ? await fetch(c.roboUrl, {method:'POST', body:JSON.stringify({token:c.roboToken, ...corpo}), keepalive:!!corpo.agenda})
@@ -282,6 +305,7 @@ Object.assign(A, {
         {type:'sect', label:'⚖️ Robô (Google Apps Script) — movimentações do DataJud e e-mail diário'},
         {k:'roboUrl', label:'Endereço do robô (URL do app da Web, termina em /exec)', full:true, ph:'https://script.google.com/macros/s/…/exec'},
         {k:'roboToken', label:'Código de acesso do robô (aparece ao executar “configurar”)', full:true},
+        {type:'html', html:'<div style="margin:2px 0 8px"><button type="button" class="btn" id="roboOnde">🔎 Onde está o meu robô?</button><div id="roboOndeR" class="small" style="margin-top:6px"></div></div>'},
         {type:'html', html:'<p class="small muted">Com o robô configurado, o app também envia a ele os seus <b>prazos e compromissos dos próximos 30 dias</b> (descrição, data, processo e cliente), para o e-mail diário das 8h trazer a agenda do dia.</p>'},
         {type:'html', html:'<p class="small muted">Estas configurações são sincronizadas entre os seus aparelhos. O robô recebe apenas os números dos processos ativos.</p>'},
       ],

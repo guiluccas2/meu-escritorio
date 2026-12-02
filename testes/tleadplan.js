@@ -18,7 +18,7 @@ class Sh{constructor(n){this.n=n;this.d=[];this.maxR=1000;this.maxC=26;}
   getLastColumn(){return Math.max(0,...this.d.map(r=>{let n=(r||[]).length;while(n>0&&(r[n-1]===''||r[n-1]==null))n--;return n;}));}
   getMaxRows(){return this.maxR;} insertRowsAfter(a,n){this.maxR+=n;} getMaxColumns(){return this.maxC;} insertColumnsAfter(a,n){this.maxC+=n;}
   setFrozenRows(){} setRowHeight(){} setColumnWidth(){} hideColumns(){} appendRow(a){this.d[this.getLastRow()]=a.slice();}}
-const PLAN={};let nP=0;
+const PLAN={};let nP=0;const MAILS=[];
 class Ss{constructor(nome){this.id='planilha'+(++nP)+'_abcdefghijklmnopqrstu';this.nome=nome;this.abas=[new Sh('Página1')];PLAN[this.id]=this;}
   getId(){return this.id;} getUrl(){return 'https://docs.google.com/spreadsheets/d/'+this.id+'/edit';} getName(){return this.nome;}
   getSheets(){return this.abas;} getSheetByName(n){return this.abas.find(a=>a.n===n)||null;} insertSheet(n){const s=new Sh(n);this.abas.push(s);return s;}}
@@ -28,6 +28,7 @@ const ctx={console,Logger:{log(){}},Date,
   PropertiesService:{getScriptProperties:()=>({getProperty:k=>({TOKEN:'tk'})[k]||null,setProperty(){}})},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   ContentService:{createTextOutput:t=>({getContent:()=>t,setMimeType(){return this;}}),MimeType:{JSON:'json',JAVASCRIPT:'js'}},
+  ScriptApp:{getScriptId:()=>'ID_DO_SCRIPT'},Session:{getEffectiveUser:()=>({getEmail:()=>'conta@robo.test'})},MailApp:{getRemainingDailyQuota:()=>100,sendEmail:o=>MAILS.push(o)},
   SpreadsheetApp:{create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>chain()}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/../robo/robo-escritorio.gs','utf8'),ctx);
 const robo=corpoTxt=>{const c=JSON.parse(corpoTxt);const o=c._get?vm.runInContext('doGet0_',ctx)({parameter:{...c,token:'tk'}}):vm.runInContext('doPost0_',ctx)({postData:{contents:JSON.stringify({...c,token:'tk'})}});return o.getContent();};
@@ -39,6 +40,7 @@ const linhas=id=>{const sh=PLAN[id].abas[0],c=cab(id);return sh.d.slice(1,sh.get
 const b=await chromium.launch();const errs=[];
 const abrir=async opt=>{const cx=await b.newContext(opt);await cx.route('https://**',r=>r.abort());const p=await cx.newPage();p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());
   await p.exposeFunction('roboFake',robo);
+  await p.route('https://robo.test/**',async r=>{const u=new URL(r.request().url());const c=r.request().method()==='POST'?r.request().postData():JSON.stringify({...Object.fromEntries(u.searchParams),_get:1});await r.fulfill({status:200,contentType:'application/json',body:robo(c)});});
   await p.goto('file://'+path.resolve(__dirname,'..','index.html'));await p.waitForTimeout(600);await p.evaluate(`(function(){const t=today();${seed}})()`);
   await p.evaluate(()=>{const mc=monCfg;monCfg=()=>({...mc(),roboUrl:'https://robo.test',roboToken:'tk'});roboChamar=async(params,corpo)=>{const j=JSON.parse(await roboFake(JSON.stringify(params?{...params,_get:1}:corpo)));if(!j.ok)throw new Error(j.erro||'erro no robô');return j;};});
   return p;};
@@ -138,6 +140,13 @@ ok(await p.evaluate(()=>!!document.querySelector('#view h1 [data-act="leadPlan"]
 await p.evaluate(()=>A.leadPlan());await p.waitForTimeout(200);ok(/Planilha de leads/.test(await tit())&&!!(await p.$('#lpBuscar')),'tela da planilha');
 await p.evaluate(()=>mForm.querySelectorAll('details').forEach(d=>d.open=true));await p.fill('[name=fuDias]','3, 7');await p.fill('[name=fuMax]','2');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(200);
 ok(await p.evaluate(()=>JSON.stringify(leadFUCfg())==='{"dias":[3,7],"max":2}'),'intervalos do follow-up configuráveis');
+// 9b) “🔎 Onde está o meu robô?” (Publicações › Configurar): links diretos (robô 11) + e-mail para a conta onde o robô roda
+await p.evaluate(()=>A.monConfig());await p.waitForTimeout(250);await p.click('#roboOnde');await p.waitForTimeout(600);
+const onde=await p.evaluate(()=>({txt:document.getElementById('roboOndeR').innerText,href:document.querySelector('#roboOndeR a')?.href||''}));
+ok(onde.href==='https://script.google.com/home/projects/ID_DO_SCRIPT/edit'&&/conta que receber esse e-mail/.test(onde.txt),'onde está o robô: link do código '+JSON.stringify(onde).slice(0,160));
+ok(MAILS.length===1&&MAILS[0].to==='conta@robo.test'&&/onde está o robô/.test(MAILS[0].subject)&&/script\.google\.com\/home/.test(MAILS[0].body)&&/Extensões › Apps Script/.test(MAILS[0].body),'e-mail do robô para a própria conta, com o caminho');
+ok(await p.evaluate(()=>!(monLocal().roboAlertas||[]).some(a=>/onde/.test(a.titulo))),'o e-mail não vira aviso no app');
+await p.click('#mCancel');
 // 9) celular
 const c=await abrir({...devices()});
 await c.evaluate(()=>{upsert('leads',{nome:'Lead Cel',status:'Em atendimento',telefone:'11999990000',proximoContato:today(),contatoTipo:'ver',lembrete:true});sincronizarLembreteLead(db.leads.find(x=>x.nome==='Lead Cel'));});

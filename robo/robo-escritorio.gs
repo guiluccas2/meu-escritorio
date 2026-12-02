@@ -217,6 +217,8 @@ function doGet0_(e) {
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
   if (p.acao === 'ping') return json_({ ok: true, versao: 11 });
+  // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
+  if (p.acao === 'onde') return json_({ ok: true, versao: 11, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;

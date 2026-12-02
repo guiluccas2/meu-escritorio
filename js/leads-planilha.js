@@ -35,7 +35,7 @@ function lpOrigem(v){ v = String(v || '').trim(); if(!v) return ''; const o = lp
 
 async function lpRobo(corpo){ if(!monCfg().roboUrl) throw new Error('o robô do Google não está configurado (Publicações › ⚙️ Configurar)');
   try{ return await roboChamar(null, corpo); }
-  catch(e){ if(/desconhec|leads|not a function|openById|permiss|authoriz|autoriz/i.test(e.message)) throw new Error(`o robô precisa ser atualizado para a versão ${LP_VER} (cole o código novo no Apps Script, rode “autorizarPlanilhaLeads” e crie uma Nova versão da implantação) — ${e.message}`); throw e; } }
+  catch(e){ if(/desconhec|leads|not a function|openById|permiss|authoriz|autoriz/i.test(e.message)) throw new Error(`o robô precisa ser atualizado para a versão ${LP_VER} (cole o código novo no Apps Script, rode “autorizarPlanilhaLeads” e crie uma Nova versão da implantação; não acha o robô? Publicações › ⚙️ Configurar › 🔎 Onde está o meu robô?) — ${e.message}`); throw e; } }
 async function lpVersaoOk(){ try{ const r = await roboChamar({acao:'ping'}); return (r.versao || 0) >= LP_VER; }catch(e){ return false; } }
 
 /* ----- planilha → sistema: linhas novas viram leads ----- */
