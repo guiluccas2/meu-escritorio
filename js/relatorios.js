@@ -3,8 +3,9 @@
    que devolve {titulo, sub, colunas:[[nome, fn(linha)]], linhas}. Para uma tela nova: registre a fonte e ponha relMenu('chave') no cabeçalho. */
 const REL_FONTES = {};
 function relDoc(f){
-  const css = `body{font:11px/1.35 Arial,sans-serif;color:#111;margin:18px}h1{font-size:16px;margin:0 0 2px}h2{font-size:13px;margin:14px 0 4px}.sub{color:#555;margin-bottom:10px}
-    table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top}th{background:#eef2f7;font-size:10.5px}tr:nth-child(even) td{background:#fafafa}td.n{text-align:right;white-space:nowrap}
+  const fz = f.fonte ? f.fonte + 'pt' : '11px', fzT = f.fonte ? f.fonte + 'pt' : '10.5px';   // f.fonte (pt) = relatório de leitura (publicações: 12 pt); px no Word vira ¾ do tamanho
+  const css = `body{font:${fz}/1.35 Arial,sans-serif;color:#111;margin:18px}h1{font-size:${f.fonte ? f.fonte + 3 + 'pt' : '16px'};margin:0 0 2px}h2{font-size:${f.fonte ? f.fonte + 1 + 'pt' : '13px'};margin:14px 0 4px}.sub{color:#555;margin-bottom:10px}
+    table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top;font-size:${fz}}th{background:#eef2f7;font-size:${fzT}}tr:nth-child(even) td{background:#fafafa}td.n{text-align:right;white-space:nowrap}
     @page{size:A4 ${f.retrato ? 'portrait' : 'landscape'};margin:12mm}`;
   const tabela = (cols, ls) => `<table><thead><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${ls.map(r => `<tr>${cols.map(c => { const v = c[1](r); return `<td${typeof v === 'number' || c[2] === 'n' ? ' class="n"' : ''}>${esc(typeof v === 'number' && c[2] === 'n' ? v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) : v ?? '')}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   const secoes = f.secoes || [{colunas:f.colunas, linhas:f.linhas}];

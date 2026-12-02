@@ -70,6 +70,11 @@ input[type=radio]{width:auto;flex:0 0 auto;transform:scale(1.15);cursor:pointer;
 .stat.bad .n{color:var(--bad)}.stat.warn .n{color:var(--warn)}.stat.ok .n{color:var(--ok)}
 .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.fixaTopo{position:sticky;top:var(--topoH,0px);z-index:4;background:var(--bg);margin:-6px -6px 8px;padding:6px 6px 0;box-shadow:0 6px 8px -8px rgba(0,0,0,.25)}
+.fixaTopo>.toolbar:last-child,.fixaTopo>.card:last-child{margin-bottom:8px}
+@media (max-width:640px){.fixaTopo{margin:-4px -10px 8px;padding:4px 10px 0}
+  .fixaTopo.preso>:not(.toolbar):not(:has(.temBusca)),.fixaTopo.preso>.toolbar:not(.temBusca),.fixaTopo.preso .temBusca>:not(input[type=search]){display:none!important}
+  .fixaTopo.preso>.card{padding:6px!important;margin-bottom:6px}.fixaTopo.preso .temBusca{margin-bottom:6px}}
 .toolbar input,.toolbar select{width:auto;min-width:160px}
 .toolbar input[type=search]{flex:1;min-width:200px}
 .toolbar input[type=checkbox]{min-width:0}
@@ -180,7 +185,7 @@ td.sel,th.sel{width:28px;padding-right:0}
 .psec{font-weight:700;margin:14px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 @media (max-width:1100px){.hojeWrap{grid-template-columns:230px 1fr}.hojeWrap>.agenda{grid-column:1/-1}}
 @media (max-width:640px){.hojeWrap{grid-template-columns:1fr}.pgrid{grid-template-columns:1fr}}
-@media print{.personalizar,.verMais{display:none!important}.clamp{display:block;-webkit-line-clamp:unset}}
+@media print{.fixaTopo{position:static;box-shadow:none;margin:0;padding:0}.personalizar,.verMais{display:none!important}.clamp{display:block;-webkit-line-clamp:unset}}
 .lsBox{display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start}.lsNav a{display:block;padding:8px 10px;border-radius:8px;color:var(--text);font-size:14px}.lsNav a:hover{background:var(--bg);text-decoration:none}.lsNav a.on{background:var(--priSoft);color:var(--pri);font-weight:600}
 .lsItem{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.lsItem .lsV{flex:1}.lsItem .lsV[readonly]{background:var(--bg);color:var(--muted)}
 @media (max-width:760px){.lsBox{grid-template-columns:1fr}}

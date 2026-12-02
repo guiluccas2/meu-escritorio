@@ -12,6 +12,7 @@ function render(){
   const y = window.scrollY;
   V.innerHTML = VIEWS[view](arg) || '';
   arrumarTitulos(V);
+  fixarBarras(V);
   if(listFn) listFn();
   if(view === 'leads' && typeof ajustarColunasLeads === 'function') requestAnimationFrame(ajustarColunasLeads);
   [...V.querySelectorAll('.tl-body.clamp')].filter(b => b.scrollHeight <= b.clientHeight + 2).forEach(b => { b.classList.remove('clamp'); b.nextElementSibling?.classList.contains('verMais') && b.nextElementSibling.remove(); });   // lê tudo antes de alterar (evita recalcular o layout a cada item)
@@ -28,6 +29,30 @@ function render(){
   renderBanner(); updateCounts();
 }
 window.addEventListener('hashchange', render);
+/* Telas com lista (#list): o título e as barras de pesquisa/opções logo acima da lista ficam fixos no topo ao rolar
+   (pedido do usuário: pesquisa, Exibição, Selecionar, Relatório sempre à vista). No celular, ao rolar, o bloco encolhe para só a
+   linha da pesquisa (.preso), para não cobrir a tela; voltando ao topo, os filtros reaparecem. */
+function fixarBarras(raiz){
+  const lista = raiz.querySelector(':scope > #list'); if(!lista) return;
+  const blocos = []; let el = lista.previousElementSibling;
+  while(el && (el.matches('.toolbar') || el.classList.contains('fixavel'))){ blocos.unshift(el); el = el.previousElementSibling; }
+  if(el && el.tagName === 'H1') blocos.unshift(el);
+  if(!blocos.some(b => b.matches('.toolbar') || b.querySelector('.toolbar'))) return;
+  const w = document.createElement('div'), marca = document.createElement('div'); w.className = 'fixaTopo'; marca.className = 'fixaMarca';
+  blocos[0].before(marca, w); blocos.forEach(b => w.appendChild(b));
+  w.querySelectorAll('input[type=search]').forEach(i => i.closest('.toolbar')?.classList.add('temBusca'));
+  fixaChecar();
+}
+function fixaChecar(){
+  const m = document.querySelector('#view .fixaMarca'), w = m?.nextElementSibling; if(!w) return;
+  const topo = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topoH')) || 0;
+  const escolhendo = document.activeElement?.tagName === 'SELECT' && w.contains(document.activeElement);   // não esconde um filtro que está aberto
+  w.classList.toggle('preso', matchMedia('(max-width:640px)').matches && m.getBoundingClientRect().top < topo - 1 && !escolhendo);
+}
+{ let pend = false; document.addEventListener('scroll', () => { if(pend) return; pend = true; requestAnimationFrame(() => { pend = false; fixaChecar(); }); }, {passive:true, capture:true}); window.addEventListener('resize', fixaChecar); }   // capture: quem rola é o body (html/body com overflow-x)
+(() => { const h = document.querySelector('header.top'); if(!h) return;
+  const med = () => document.documentElement.style.setProperty('--topoH', h.offsetHeight + 'px');
+  med(); if(window.ResizeObserver) new ResizeObserver(med).observe(h); else window.addEventListener('resize', med); })();
 /* Título das telas: o nome fica num grupo que quebra linha e os botões num grupo fixo à direita,
    para que um nome comprido nunca empurre os botões para outra linha (os botões ficam sempre no mesmo lugar). */
 function arrumarTitulos(raiz){

@@ -522,7 +522,7 @@ function filtroAgenda(usarPeriodo, ignorarSit){
 VIEWS.agenda = () => {
   const f = F.ag, t = today(), vis = f.vis;
   const seg = (k, l) => `<button class="${vis === k ? 'on' : ''}" data-act="agVis" data-v="${k}">${l}</button>`;
-  const filtros = `<div class="card" style="padding:12px"><div class="toolbar" style="margin:0">
+  const filtros = `<div class="card fixavel" style="padding:12px"><div class="toolbar" style="margin:0">
     <input type="search" data-f="ag.q" value="${esc(F.ag.q)}" placeholder="Cliente, processo, pasta, descrição…">
     ${vis === 'lista' ? `<select data-f="ag.per">${opts([{v:'todos', t:'Período: todos'}, {v:'hoje', t:'Hoje'}, {v:'semana', t:'Esta semana'}, {v:'mes', t:'Este mês'}, {v:'prox30', t:'Próximos 30 dias'}, {v:'pers', t:'Personalizado…'}], f.per)}</select>
       ${f.per === 'pers' ? `<input type="date" data-f="ag.de" value="${esc(f.de)}" title="De"><input type="date" data-f="ag.ate" value="${esc(f.ate)}" title="Até">` : ''}` : ''}
@@ -533,7 +533,7 @@ VIEWS.agenda = () => {
     ${vis === 'quadro' ? `<label class="chk"><input type="checkbox" data-f="ag.mostrarConc" ${f.mostrarConc ? 'checked' : ''}> mostrar concluídos</label>` : ''}
     <button class="btn" data-act="agLimpar">Limpar filtros</button></div></div>`;
   const head = `<h1>📅 Agenda<span class="sp"></span><button class="btn" data-act="print">🖨️ Imprimir</button>${relMenu('agenda')}<button class="btn primary" data-act="newPrazo">+ Novo compromisso</button></h1>${typeof lembCardHtml === 'function' ? lembCardHtml() : ''}
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="seg">${seg('lista', '☰ Lista')}${seg('cal', '🗓️ Calendário')}${seg('quadro', '▦ Quadro')}</div>
+    <div class="fixavel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="seg">${seg('lista', '☰ Lista')}${seg('cal', '🗓️ Calendário')}${seg('quadro', '▦ Quadro')}</div>
     ${vis === 'quadro' ? '<span class="sp"></span><a class="btn" href="#/listas/colunas">⚙️ Editar colunas</a>' : ''}</div>${filtros}`;
   listFn = () => {
     const el = document.getElementById('list');
