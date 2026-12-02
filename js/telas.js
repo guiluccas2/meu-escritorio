@@ -784,13 +784,16 @@ function ordenarLeads(arr, ord){
     valor:(a, b) => (Number(b.valorEstimado) || 0) - (Number(a.valorEstimado) || 0)}[ord] || (() => 0);
   return arr.slice().sort(f);
 }
-// cada coluna mostra 4 cartões inteiros e um pedaço do 5º (indica que há mais para baixo)
+// cada coluna mostra até 4 cartões e um pedaço do seguinte (indica que há mais: rolagem dentro da coluna) e nunca passa da altura da tela,
+// para o funil inteiro — e a barra de rolagem horizontal, embaixo — caber na tela (pedido do usuário). Lê tudo antes de escrever.
 function ajustarColunasLeads(){
-  document.querySelectorAll('#view .kcards').forEach(k => {
-    const cs = k.querySelectorAll('.kcard');
-    if(cs.length <= 4){ k.style.maxHeight = ''; return; }
-    const quinto = cs[4]; k.style.maxHeight = ''; const topo = quinto.getBoundingClientRect().top - k.getBoundingClientRect().top + k.scrollTop; k.style.maxHeight = Math.round(topo + Math.min(38, quinto.offsetHeight * 0.4)) + 'px';
-  });
+  const ks = [...document.querySelectorAll('#view .kcards')]; if(!ks.length) return;
+  ks.forEach(k => { k.style.maxHeight = 'none'; });
+  const rol = document.scrollingElement.scrollTop || document.body.scrollTop || 0, topo = Math.min(...ks.map(k => k.getBoundingClientRect().top)) + rol;
+  const limite = Math.max(240, Math.round(innerHeight - topo - 46));   // 46 = borda da coluna + barra de rolagem horizontal
+  const alturas = ks.map(k => { const cs = k.querySelectorAll('.kcard'); if(cs.length <= 4) return Math.min(k.scrollHeight, limite);
+    const q = cs[4], t = q.getBoundingClientRect().top - k.getBoundingClientRect().top; return Math.min(Math.round(t + Math.min(38, q.offsetHeight * 0.4)), limite); });
+  ks.forEach((k, n) => { k.style.maxHeight = k.scrollHeight > alturas[n] + 1 ? alturas[n] + 'px' : 'none'; });   // o redimensionar da janela refaz (acoes.js)
 }
 VIEWS.leads = () => {
   const cols = OPT.statusLead, t = today();
@@ -811,8 +814,8 @@ VIEWS.leads = () => {
         ${x.valorEstimado ? `<div>${money(x.valorEstimado)}</div>` : ''}
         ${x.proximoContato && !['Fechado','Perdido'].includes(x.status) ? `<div style="color:${x.proximoContato < t ? 'var(--bad)' : x.proximoContato === t ? 'var(--warn)' : 'var(--muted)'}">${x.contatoTipo === 'ver' ? '👀 ver se respondeu' : '📞'} ${fmtD(x.proximoContato)} (${rel(x.proximoContato)})</div>` : ''}
         ${x.status === 'Reunião agendada' && x.reuniaoData ? `<div style="color:${x.reuniaoData < t ? 'var(--bad)' : 'var(--muted)'}">🤝 reunião ${fmtD(x.reuniaoData)}${x.reuniaoHora ? ' às ' + esc(x.reuniaoHora) : ''} (${rel(x.reuniaoData)})</div>` : ''}
-        ${['Fechado','Perdido'].includes(x.status) && x.fechadoEm ? `<div class="muted">${x.status === 'Fechado' ? '✔ Fechado' : '✖ Encerrado'} em ${fmtD(x.fechadoEm)}</div>` : ''}
-        ${x.status === 'Aguardando cliente' && x.docsPedidos ? `<div class="small muted">⏳ aguarda: ${esc(x.docsPedidos)}</div>` : ''}${x.status === 'Perdido' && x.motivoPerda ? `<div class="small muted">✖ ${esc(x.motivoPerda)}</div>` : ''}${x.semResposta && !['Fechado','Perdido'].includes(x.status) ? `<div class="small" style="color:var(--bad)">🔁 ${x.semResposta}ª tentativa sem resposta</div>` : ''}
+        ${['Fechado','Perdido'].includes(x.status) && (x.fechadoEm || x.motivoPerda) ? `<div class="muted small">${x.status === 'Fechado' ? '✔' : '✖'} ${x.fechadoEm ? fmtD(x.fechadoEm) : ''}${x.status === 'Perdido' && x.motivoPerda ? (x.fechadoEm ? ' · ' : '') + esc(x.motivoPerda) : ''}</div>` : ''}
+        ${x.status === 'Aguardando cliente' && x.docsPedidos ? `<div class="small muted">⏳ aguarda: ${esc(x.docsPedidos)}</div>` : ''}${x.semResposta && !['Fechado','Perdido'].includes(x.status) ? `<div class="small" style="color:var(--bad)">🔁 ${x.semResposta}ª tentativa sem resposta</div>` : ''}
         ${x.pessoaId && byId('pessoas', x.pessoaId) ? '<div class="muted small">👤 cliente cadastrado</div>' : ''}
         <div class="kact">${c !== cols[0] ? `<button class="mini" data-act="leadMove" data-id="${x.id}" data-dir="-1" title="Etapa anterior">◀</button>` : ''}${c !== cols[cols.length - 1] ? `<button class="mini" data-act="leadMove" data-id="${x.id}" data-dir="1" title="Próxima etapa">▶</button>` : ''}</div>
       </div>`).join('')}</div></div>`; }).join('')}</div>

@@ -147,6 +147,10 @@ ok(onde.href==='https://script.google.com/home/projects/ID_DO_SCRIPT/edit'&&/con
 ok(MAILS.length===1&&MAILS[0].to==='conta@robo.test'&&/onde está o robô/.test(MAILS[0].subject)&&/script\.google\.com\/home/.test(MAILS[0].body)&&/Extensões › Apps Script/.test(MAILS[0].body),'e-mail do robô para a própria conta, com o caminho');
 ok(await p.evaluate(()=>!(monLocal().roboAlertas||[]).some(a=>/onde/.test(a.titulo))),'o e-mail não vira aviso no app');
 await p.click('#mCancel');
+// 8b) funil com muitos leads: cada coluna mostra só os primeiros cartões (rolagem dentro da coluna) e o funil inteiro cabe na altura da tela
+await p.evaluate(()=>{for(let i=0;i<40;i++)upsert('leads',{nome:'Perdido '+i,status:'Perdido',assunto:'Assunto '+i,area:'Trabalhista',origem:'Google',motivoPerda:'Sem resposta',fechadoEm:'2026-10-01'});closeModal();go('#/leads');});await p.waitForTimeout(500);
+const fun=await p.evaluate(()=>{const k=document.querySelector('.kanban').getBoundingClientRect(),c=document.querySelector('.kcol[data-col="Perdido"] .kcards');return {fundo:Math.round(k.bottom),tela:innerHeight,rola:c.scrollHeight>c.clientHeight+10,vis:[...c.querySelectorAll('.kcard')].filter(x=>x.getBoundingClientRect().bottom<=c.getBoundingClientRect().bottom+1).length,linha:[...c.querySelectorAll('.kcard')].some(x=>x.innerText.includes('✖ 01/10/2026 · Sem resposta'))};});
+ok(fun.fundo<=fun.tela&&fun.rola&&fun.vis>=2&&fun.vis<=4&&fun.linha,'funil cabe na tela, coluna longa rola por dentro e mostra 2–4 cartões '+JSON.stringify(fun));
 // 9) celular
 const c=await abrir({...devices()});
 await c.evaluate(()=>{upsert('leads',{nome:'Lead Cel',status:'Em atendimento',telefone:'11999990000',proximoContato:today(),contatoTipo:'ver',lembrete:true});sincronizarLembreteLead(db.leads.find(x=>x.nome==='Lead Cel'));});
