@@ -16,5 +16,6 @@
 - `tpubandamento.js` — “Registrar andamento” da publicação: descrição sem as quebras fixas do DJEN/Recorte, links de audiência inteiros e clicáveis (também nos andamentos antigos).
 - `trepproc.js` — ficha do processo: parte menor/incapaz mostra o representante legal (do cadastro e o incluído no processo como “Representante legal de…”).
 - `tfixo.js` — barra fixa das listas (título, pesquisa e opções presos no topo ao rolar; no celular encolhe para só a pesquisa) e fonte 12 pt na impressão/Word das publicações.
+- `tcmpficha.js` — 🖨️ ficha do compromisso com os dados do processo: botão na Agenda, na aba do processo (item e seção) e no cliente; seleção múltipla da Agenda (uma ficha por página); Word; celular.
 - `ttitulo.js` — título das telas: nome comprido quebra linha e os botões ficam no mesmo lugar (computador e celular).
 - `twf.js` — workflows. Demais: compromissos, seleção em lote, processos, pessoas, novidades.

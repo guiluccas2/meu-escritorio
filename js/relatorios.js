@@ -137,3 +137,47 @@ REL_FONTES.pautaDia = () => { const d = (typeof calSel !== 'undefined' && calSel
       {titulo:'📅 Compromissos e trabalhos do dia', linhas:comp, colunas:cols},
       {titulo:'⚠️ Prazos fatais que vencem neste dia', linhas:fat, colunas:[['Título', p => p.titulo], ['Tipo', p => p.tipo || ''], ['Cliente / processo', cliProc], ['Dia planejado para trabalhar', p => rD(p.data) + (p.dataFim > p.data ? ' a ' + rD(p.dataFim) : '')]]},
       {titulo:'📞 Retornos e contatos', linhas:ret, colunas:[['Tipo', x => x.o], ['Com', x => x.q], ['O quê', x => x.a], ['Processo / telefone', x => x.p]]}]}; };
+
+/* ----- 🖨️ Ficha do compromisso (audiência, perícia, prazo…) com os dados do processo — uma por página, Arial 12 ----- */
+// Onde aparece: botão 🖨️ de cada compromisso (prazoItem: Agenda, aba “Prazos e compromissos” do processo/serviço, cliente), seleção na Agenda (barra de baixo)
+// e “🖨️ imprimir” nas seções da aba do processo / no card do cliente. Tudo no aparelho (impressão/Word), nada sai para serviços externos.
+function cmpFichaHtml(lista){
+  const L = (r, v) => v ? `<tr><td>${esc(r)}</td><td>${v}</td></tr>` : '', bloco = (t, linhas) => linhas.replace(/\s/g, '') ? `<h2>${t}</h2><table class="kv">${linhas}</table>` : '';
+  const pessoaTxt = id => { const x = byId('pessoas', id); if(!x) return ''; const tel = (typeof telsDe === 'function' ? telsDe(x) : []).map(t => t.numero).filter(Boolean)[0] || x.telefone || '';
+    return esc(x.nome) + (tel ? ` · ☎ ${esc(tel)}` : '') + (x.email ? ` · ${esc(x.email)}` : ''); };
+  const ficha = p => {
+    const pr = byId('processos', p.processoId), cliId = p.pessoaId || pr?.clienteId, np = pr ? nomesPolos(pr) : null, pc = pr ? poloCliente(pr) : '';
+    const polo = k => pr ? [...(pc === k ? [pessoaNome(pr.clienteId) + ' (cliente)'] : []), ...(pr.partes || []).filter(x => x.polo === k).map(x => pessoaNome(x.pessoaId))].filter(Boolean).map(esc).join('<br>') : '';
+    const quando = p.data ? `<b>${fmtD(p.data)}</b> (${new Date(p.data + 'T12:00').toLocaleDateString('pt-BR', {weekday:'long'})})${p.dataFim && p.dataFim !== p.data ? ' a ' + fmtD(p.dataFim) : ''}${horaTxt(p) ? ` · <b>${esc(horaTxt(p))}</b>` : ''}` : 'sem data';
+    const ua = pr ? db.andamentos.filter(a => a.processoId === pr.id && a.data).sort(byDateDesc('data'))[0] : null;
+    const tests = pr && (ehAud(p) || p.tipo === 'Audiência') ? (pr.testemunhas || []).filter(t => !['Dispensada', 'Substituída'].includes(t.situacao)) : [];
+    return `<section class="ficha"><h1>${esc(p.tipo || 'Compromisso')}${p.subtipo ? ' — ' + esc(p.subtipo) : ''}</h1><div class="sub">${esc(p.titulo || '')}</div>
+      ${bloco('📅 Compromisso', L('Data / hora', quando) + L('Prazo fatal', p.dataFatal ? `<b>${fmtD(p.dataFatal)}</b>` : '') + L('Modalidade', esc(p.modalidade || '')) + L('Plataforma', esc(p.plataforma || ''))
+        + L('Local', esc(p.local || '')) + L('Sala / andar', esc(p.sala || '')) + L('Link', esc(p.audLink || '')) + L('ID da sala', esc(p.audId || '')) + L('Senha', esc(p.audSenha || ''))
+        + L('Situação', esc(p.situacao || (p.concluido ? 'Realizado' : 'Pendente'))) + L('Observações', p.obs ? nl2br(p.obs) : ''))}
+      ${pr ? bloco(pr.servico ? '🧰 Serviço' : '📁 Processo', L('Pasta', procCode(pr) ? `<b>${esc(procCode(pr))}</b>` : '') + L('Número', pr.numero ? `<b>${esc(pr.numero)}</b>` : '') + L(pr.servico ? 'Serviço' : 'Ação', esc(pr.titulo || pr.tipoServico || ''))
+        + L('Cliente', pessoaTxt(pr.clienteId) + (pr.posicao ? ` (${esc(pr.posicao)})` : '')) + L(`Polo ativo (${pluralPolo(np.ativo)})`, polo('ativo')) + L(`Polo passivo (${pluralPolo(np.passivo)})`, polo('passivo'))
+        + L('Advogado contrário', esc(pr.advContrario || '')) + L('Área', esc(pr.area || '')) + L('Tribunal / órgão', esc(pr.tribunal || '')) + L('Vara / órgão', esc(pr.vara || '')) + L('Comarca', esc(pr.comarca || ''))
+        + L('Sistema', esc(pr.sistema || '')) + L('Rito', esc(pr.rito || '')) + L('Fase', esc(pr.fase || '')) + L('Situação', esc(pr.situacaoProc || '')) + L('Distribuição', pr.dataDistribuicao ? fmtD(pr.dataDistribuicao) : '')
+        + L('Valor da causa', pr.valorCausa ? money(pr.valorCausa) : '') + L('Último andamento', ua ? `${fmtD(ua.data)}${ua.tipo ? ' · ' + esc(ua.tipo) : ''} — ${esc(String(ua.descricao || '').replace(/\s+/g, ' ').slice(0, 300))}${String(ua.descricao || '').length > 300 ? '…' : ''}` : '') + L('Resumo', pr.resumo ? nl2br(pr.resumo) : ''))
+        : bloco('👤 Cliente / pessoa', L('Nome', pessoaTxt(cliId)))}
+      ${tests.length ? `<h2>🧑‍⚖️ Testemunhas</h2><table class="lst"><tr><th>Nome</th><th>Arrolada por</th><th>Situação</th><th>Telefone</th></tr>${tests.map(t => { const x = byId('pessoas', t.pessoaId);
+        return `<tr><td>${esc(x?.nome || '')}</td><td>${esc(t.arroladaPor || '')}</td><td>${esc(t.situacao || '')}${t.intimacao ? ' · ' + esc(t.intimacao) : ''}</td><td>${esc(x?.telefone || '')}</td></tr>`; }).join('')}</table>` : ''}
+      ${(p.checklist || []).length ? `<h2>☑ Lista de verificação</h2>${p.checklist.map(c => `<div>${c.ok ? '☑' : '☐'} ${esc(c.t || '')}</div>`).join('')}` : ''}
+      <h2>📝 Anotações</h2><div class="anot"></div>
+      <p class="emit">Emitido em ${new Date().toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'})}</p></section>`; };
+  const tit = lista.length === 1 ? `${lista[0].tipo || 'Compromisso'} ${lista[0].data ? fmtD(lista[0].data) : ''}` : `${lista.length} compromissos`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(tit)}</title><style>body{font:12pt/1.45 Arial,sans-serif;color:#111;margin:18px}h1{font-size:16pt;margin:0 0 2px}h2{font-size:13pt;margin:14px 0 4px;border-bottom:1px solid #bbb;padding-bottom:2px}
+    .sub{font-size:13pt;margin-bottom:6px}table{border-collapse:collapse;width:100%}td,th{font-size:12pt;padding:3px 8px 3px 0;vertical-align:top;text-align:left}.kv td:first-child{color:#555;width:32%}.lst td,.lst th{border:1px solid #ccc;padding:3px 6px}.lst th{background:#eef2f7}
+    .anot{height:150px;background:repeating-linear-gradient(#fff 0 27px,#bbb 27px 28px)}.emit{color:#777;font-size:9pt;margin-top:12px}.ficha{page-break-after:always;break-after:page}.ficha:last-child{page-break-after:auto;break-after:auto}
+    @page{size:A4 portrait;margin:14mm}</style></head><body>${lista.map(ficha).join('')}</body></html>`;
+}
+function cmpImprimir(lista, f = 'pdf'){
+  lista = (lista || []).filter(Boolean).sort((a, b) => (a.data || '9').localeCompare(b.data || '9') || (a.hora || '').localeCompare(b.hora || ''));
+  if(!lista.length) return toast('Nenhum compromisso para imprimir');
+  relGerar({titulo:lista.length === 1 ? `${lista[0].tipo || 'compromisso'} ${lista[0].data || ''} ${lista[0].titulo || ''}` : `compromissos ${lista.length}`, arquivo:lista.length === 1 ? `${lista[0].tipo || 'compromisso'}-${lista[0].data || ''}` : 'compromissos', linhas:lista, colunas:[], htmlPronto:cmpFichaHtml(lista)}, f);
+}
+const cmpMenu = (attrs, rot = '🖨️') => `<details class="relMenu noprint cmpMenu"><summary class="mini" title="Imprimir / gerar PDF ou Word com os dados do compromisso e do processo">${rot}</summary><div><button class="mini" data-act="cmpPrint" ${attrs} data-f="pdf">📄 PDF / imprimir</button><button class="mini" data-act="cmpPrint" ${attrs} data-f="doc">📝 Word</button></div></details>`;
+// d.id = um compromisso · d.ids = vários (separados por vírgula) · d.sel = os marcados na tela (Agenda)
+A.cmpPrint = (d, el) => { el.closest('details')?.removeAttribute('open');
+  const ls = d.sel ? pSel() : String(d.ids || d.id || '').split(',').map(id => byId('prazos', id)); cmpImprimir(ls, d.f); };

@@ -35,7 +35,7 @@ const przSecao = p => p.concluido ? 'feito' : (p.tipo === 'Prazo processual' || 
 const PRZ_SECOES = [['prazo', '⚖️ Prazos processuais'], ['aud', '🏛️ Audiências e perícias'], ['outro', '📋 Outros compromissos']];
 function przSecoesHtml(lista, ctx, k){
   const g = {prazo:[], aud:[], outro:[], feito:[]}; lista.forEach(p => g[przSecao(p)].push(p));
-  const h = PRZ_SECOES.filter(([s]) => g[s].length).map(([s, t]) => `<div class="przSec" data-sec="${s}"><h3 class="small" style="margin:10px 0 4px">${t} <span class="tag grey">${g[s].length}</span></h3>${limitar(k + ':' + s, g[s], p => prazoItem(p, ctx), 100)}</div>`).join('');
+  const h = PRZ_SECOES.filter(([s]) => g[s].length).map(([s, t]) => `<div class="przSec" data-sec="${s}"><h3 class="small" style="margin:10px 0 4px">${t} <span class="tag grey">${g[s].length}</span> ${cmpMenu(`data-ids="${g[s].map(p => p.id).join(',')}"`, '🖨️ imprimir todos')}</h3>${limitar(k + ':' + s, g[s], p => prazoItem(p, ctx), 100)}</div>`).join('');
   const f = g.feito.length ? `<details class="przSec" data-sec="feito" style="margin-top:10px"><summary class="small"><b>✔ Concluídos</b> <span class="tag grey">${g.feito.length}</span></summary>${limitar(k + ':feito', g.feito, p => prazoItem(p, ctx), 50)}</details>` : '';
   return h + f;
 }
@@ -51,7 +51,7 @@ function prazoItem(p, ctx = {}){
     ${reagSelo(p)}${avisosPrazo(p)}
     ${p.obs && ctx.obs ? `<div class="sub">${esc(p.obs)}</div>` : ''}</div>
     ${ctx.sel && !p.concluido ? `<button class="mini" data-act="prazoConcluir" data-id="${p.id}" title="Marcar como realizado">✔ concluir</button>` : ''}${ctx.sel && p.concluido ? `<button class="mini" data-act="prazoReabrir" data-id="${p.id}">↩ desfazer</button>` : ''}
-    ${p.leadId && byId('leads', p.leadId) ? `<a class="mini" href="#/lead/${p.leadId}">🎯 lead</a>${byId('leads', p.leadId).telefone && !p.concluido ? ` <a class="mini" style="border-color:#25d366;color:#128c3e" href="${esc(waLink(byId('leads', p.leadId).telefone, p.obs || ''))}" target="_blank" rel="noopener">🟢 WhatsApp</a>` : ''} ` : ''}<button class="mini" data-act="editPrazo" data-id="${p.id}">editar</button></div>`;
+    ${p.leadId && byId('leads', p.leadId) ? `<a class="mini" href="#/lead/${p.leadId}">🎯 lead</a>${byId('leads', p.leadId).telefone && !p.concluido ? ` <a class="mini" style="border-color:#25d366;color:#128c3e" href="${esc(waLink(byId('leads', p.leadId).telefone, p.obs || ''))}" target="_blank" rel="noopener">🟢 WhatsApp</a>` : ''} ` : ''}<button class="mini" data-act="editPrazo" data-id="${p.id}">editar</button>${cmpMenu(`data-id="${p.id}"`)}</div>`;
 }
 const FIN_HEAD = ctx => `<thead><tr><th class="sel"><input type="checkbox" data-selall title="Selecionar todos"></th><th>Venc.</th><th></th>${ctx.noPessoa ? '' : '<th>Cliente</th>'}<th>Descrição</th><th class="right">Valor</th><th>Situação</th><th></th></tr></thead>`;
 function finRow(l, ctx = {}){
@@ -675,7 +675,7 @@ VIEWS.pessoa = id => {
             return ' · <b>' + ({contraria:'parte contrária', litisconsorte:'litisconsorte do cliente'}[pp] || esc((POLO_LBL[pp] || 'participante').toLowerCase())) + de + '</b> (cliente: ' + cn + ')'; })()}${pr.dataInicio && pr.clienteId === id ? ' · desde ' + fmtD(pr.dataInicio) : ''}</div></div></div>`).join('') || '<div class="empty">Nenhum processo.</div>'}</div>
       <div class="card"><h2>🧰 Serviços <span class="tag grey">${servs.length}</span><span class="sp"></span><button class="mini" data-act="servNovo" data-pessoa="${id}">+ novo</button></h2>
         ${servs.map(sv => `<div class="li"><div class="grow"><span class="tag warn">${esc(procCode(sv))}</span> <b><a href="#/processo/${sv.id}">${esc(sv.titulo || sv.tipoServico)}</a></b> <span class="tag ${SERV_FIM.includes(sv.statusServ) ? 'grey' : 'ok'}">${esc(sv.statusServ || '')}</span>${sv.situacaoServ ? `<div class="sub">⏳ ${esc(sv.situacaoServ)}</div>` : ''}</div></div>`).join('') || '<div class="empty">Nenhum serviço.</div>'}</div>
-      <div class="card"><h2>📅 Prazos e compromissos pendentes<span class="sp"></span><button class="mini" data-act="newPrazo" data-pessoa="${id}">+ novo</button></h2>
+      <div class="card"><h2>📅 Prazos e compromissos pendentes<span class="sp"></span><button class="mini" data-act="newPrazo" data-pessoa="${id}">+ novo</button>${prz.some(ehAud) ? cmpMenu(`data-ids="${prz.filter(ehAud).map(x => x.id).join(',')}"`, '🖨️ audiências') : ''}</h2>
         ${prz.map(x => prazoItem(x, {noPessoa:true})).join('') || '<div class="empty">Nenhum prazo ou compromisso pendente.</div>'}</div>
     </div>
   </div>
