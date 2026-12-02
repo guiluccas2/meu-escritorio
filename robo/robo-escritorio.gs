@@ -8,6 +8,9 @@
  * Recorte Digital OAB/SP direto do site (versão 8): engrenagem “Configurações do projeto” › Propriedades do script › adicione
  *   RECORTE_OAB (só números), RECORTE_UF (ex.: SP), RECORTE_CPF e RECORTE_RG — ficam só aqui, na sua conta Google.
  *   Depois rode “ativarRecorteSite” (leituras às 6h, 8h, 10h, 12h, 14h e 18h). Se algo falhar: “diagnosticarRecorte”.
+ *
+ * Planilha de leads com o marketing (versão 11): cole este código, rode “autorizarPlanilhaLeads” (o Google pede a permissão
+ *   de planilhas) e atualize a implantação (Implantar › Gerenciar implantações › lápis › Nova versão). O resto é feito pelo app (Leads › 📊 Planilha).
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -213,7 +216,7 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 10 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 11 });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -221,7 +224,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 10, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 11, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -264,6 +267,10 @@ function doPost0_(e) {
   if (b.cadConvite) return json_(cadConvite_(b.cadConvite));
   if (b.cadCancelar) return json_(cadMudar_(b.cadCancelar, { status: 'cancelado' }));
   if (b.cadImportado) return json_(cadImportado_(b.cadImportado));
+  if (b.leadsCriar) return json_(leadsCriar_(b.leadsCriar));
+  if (b.leadsLer) return json_(leadsLer_(b.leadsLer));
+  if (b.leadsSync) return json_(leadsSync_(b.leadsSync));
+  if (b.leadsLerTudo) return json_(leadsLerTudo_(b.leadsLerTudo));
   if (b.arqCfg) return json_(arqCfg_(b.arqCfg));
   if (b.arqPasta) { const r = arqPasta_(b.arqPasta); return json_({ ok: true, pasta: { id: r.id, url: r.url, caminho: r.caminho } }); }
   if (b.arqEnviar) return json_(arqEnviar_(b.arqEnviar));
@@ -954,6 +961,97 @@ function buscar_(url, opt) {
     Utilities.sleep(c === 429 || c >= 500 ? [10000, 30000, 0][t] : 1500 * (t + 1));
   }
   throw new Error(ultimo);
+}
+// ===================== LEADS: planilha compartilhada com o marketing (versão 11) =====================
+// Colunas A–H: cadastro (preenchidas por você/marketing). I–N: acompanhamento, preenchidas só pelo sistema (fundo cinza).
+// A coluna “ID (não mexer)” liga a linha ao lead do app (fica oculta). As colunas são achadas pelo título: pode reordenar.
+const LEADS_COLS_ = ['Data', 'Nome', 'Telefone / WhatsApp', 'Cidade / UF', 'Origem', 'Área', 'Motivo da procura', 'Observações', 'Etapa', 'Último contato', 'Próximo contato', 'Motivo da perda', 'No sistema', 'ID (não mexer)'];
+const LEADS_CHAVE_ = { data: 'data', nome: 'nome', telefone: 'telefone', cidade: 'cidade', origem: 'origem', area: 'area', motivo: 'motivo da procura', obs: 'observacoes',
+  etapa: 'etapa', ultimo: 'ultimo contato', proximo: 'proximo contato', perda: 'motivo da perda', nosis: 'no sistema', id: 'id' };
+/** Rode UMA vez (versão 11) para permitir que o robô leia e atualize a planilha de leads. */
+function autorizarPlanilhaLeads() {
+  try { SpreadsheetApp.openById('x'); } catch (e) {} // só para o Google pedir a permissão de planilhas
+  Logger.log('✔ Planilhas autorizadas. Agora atualize a implantação (Implantar › Gerenciar implantações › lápis › Nova versão) e, no app, abra Leads › 📊 Planilha.');
+}
+const leadsNorm_ = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function leadsId_(v) { const m = String(v || '').match(/\/d\/([\w-]{20,})/); return m ? m[1] : String(v || '').trim(); }
+function leadsAba_(ss) { return ss.getSheetByName('Leads') || ss.getSheets()[0]; }
+// coluna (0-based) de cada campo, pelo título da linha 1
+function leadsMapa_(cab) {
+  const n = cab.map(leadsNorm_), m = {};
+  Object.keys(LEADS_CHAVE_).forEach(k => { const alvo = LEADS_CHAVE_[k];
+    let i = n.findIndex(h => h === alvo); if (i < 0) i = n.findIndex(h => k === 'id' ? /^id\b/.test(h) : h.indexOf(alvo) === 0); if (i >= 0) m[k] = i; });
+  return m;
+}
+function leadsCriar_(o) {
+  const ss = SpreadsheetApp.create(o.nome || 'Leads — escritório'), sh = ss.getSheets()[0], N = LEADS_COLS_.length, L = 1000;
+  sh.setName('Leads');
+  if (sh.getMaxRows() < L) sh.insertRowsAfter(sh.getMaxRows(), L - sh.getMaxRows());
+  if (sh.getMaxColumns() < N) sh.insertColumnsAfter(sh.getMaxColumns(), N - sh.getMaxColumns());
+  sh.getRange(1, 1, 1, N).setValues([LEADS_COLS_]).setFontWeight('bold').setBackground('#1f4e79').setFontColor('#ffffff').setWrap(true).setVerticalAlignment('middle');
+  sh.getRange(1, 9, 1, 6).setBackground('#6b7280');
+  sh.setFrozenRows(1); sh.setRowHeight(1, 36);
+  [95, 220, 140, 130, 120, 130, 240, 320, 130, 105, 110, 170, 120, 90].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.getRange(2, 1, L - 1, 1).setNumberFormat('dd/mm/yyyy').setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).setHelpText('Data do contato (dd/mm/aaaa)').build());
+  const lista = (col, v) => { if (v && v.length) sh.getRange(2, col, L - 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(v, true).setAllowInvalid(true).build()); };
+  lista(5, o.origens || []); lista(6, o.areas || []);
+  sh.getRange(2, 8, L - 1, 1).setWrap(true); sh.getRange(2, 7, L - 1, 1).setWrap(true);
+  sh.getRange(2, 9, L - 1, 6).setBackground('#eef0f3').setFontColor('#374151');
+  sh.getRange(1, 9).setNote('Colunas cinza: preenchidas automaticamente pelo sistema do escritório. Não precisa (nem deve) editar.');
+  sh.getRange(1, 2).setNote('Para um lead novo, preencha pelo menos o Nome (e de preferência o Telefone). O sistema importa a linha sozinho.');
+  sh.hideColumns(14);
+  const pr = sh.getRange(1, 9, L, 6).protect().setDescription('Preenchido pelo sistema (Meu Escritório)'); pr.setWarningOnly(true);
+  return { ok: true, id: ss.getId(), url: ss.getUrl(), nome: ss.getName() };
+}
+// linhas com Nome e ainda sem ID (= ainda não estão no sistema)
+function leadsLer_(o) {
+  const ss = SpreadsheetApp.openById(leadsId_(o.id)), sh = leadsAba_(ss), last = sh.getLastRow(), lc = sh.getLastColumn();
+  if (last < 2) return { ok: true, linhas: [], nome: ss.getName() };
+  const v = sh.getRange(1, 1, last, lc).getDisplayValues(), m = leadsMapa_(v[0]);
+  if (m.nome == null) return { ok: false, erro: 'a planilha não tem a coluna “Nome” na primeira linha' };
+  const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
+  for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
+    out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null };
+}
+// grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
+function leadsSync_(o) {
+  const lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.openById(leadsId_(o.id)), sh = leadsAba_(ss), lc = Math.max(sh.getLastColumn(), 1), last = Math.max(sh.getLastRow(), 1);
+    const v = sh.getRange(1, 1, last, lc).getValues(), m = leadsMapa_(v[0].map(String));
+    if (m.nome == null || m.id == null) return { ok: false, erro: 'a planilha precisa das colunas “Nome” e “ID (não mexer)” na primeira linha' };
+    const n0 = v.length, porId = {}; for (let i = 1; i < v.length; i++) { const id = String(v[i][m.id] || '').trim(); if (id) (porId[id] = porId[id] || []).push(i); }
+    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [];
+    (o.itens || []).slice(0, 600).forEach(it => {
+      // linha vinda da planilha (ainda sem ID, mesmo nome) entra junto: é a linha que o app acabou de importar/ligar. Mesmo lead em 2 linhas: atualiza as duas.
+      const alvo = (porId[it.id] || []).slice();
+      if (it.linha && it.linha - 1 < v.length && !String(v[it.linha - 1][m.id] || '').trim() && leadsNorm_(v[it.linha - 1][m.nome]) === leadsNorm_(it.linhaNome || (it.cad && it.cad.nome))) alvo.push(it.linha - 1);
+      if (!alvo.length) { const r = new Array(lc).fill(''), c = it.cad || {};
+        ['data', 'nome', 'telefone', 'cidade', 'origem', 'area', 'motivo', 'obs'].forEach(k => { if (m[k] != null) r[m[k]] = c[k] || ''; });
+        v.push(r); alvo.push(v.length - 1); tocadas[v.length - 1] = 'nova'; }
+      alvo.forEach(i => { const r = v[i], put = (k, x) => { if (m[k] != null && x !== undefined) r[m[k]] = x == null ? '' : x; };
+        put('etapa', it.etapa); put('ultimo', it.ultimo); put('proximo', it.proximo); put('perda', it.perda); put('id', it.id);
+        if (m.nosis != null && !String(r[m.nosis] || '').trim()) r[m.nosis] = '✔ ' + hoje;
+        if (!tocadas[i]) tocadas[i] = 'acomp'; });
+      porId[it.id] = alvo; res.push({ id: it.id, linha: alvo[0] + 1 });
+    });
+    // grava: colunas de acompanhamento inteiras (não mexe no que o marketing digita) + cadastro só das linhas novas
+    const ac = ['etapa', 'ultimo', 'proximo', 'perda', 'nosis', 'id'].filter(k => m[k] != null);
+    if (n0 > 1) ac.forEach(k => sh.getRange(2, m[k] + 1, n0 - 1, 1).setValues(v.slice(1, n0).map(r => [r[m[k]]])));
+    if (v.length > n0) {   // linhas novas: um bloco só, na 1ª linha livre AGORA (se alguém digitou uma linha enquanto isso, não escreve por cima)
+      const ini = Math.max(sh.getLastRow(), n0) + 1, n = v.length - n0;
+      if (ini + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), ini + n - 1 - sh.getMaxRows());
+      sh.getRange(ini, 1, n, lc).setValues(v.slice(n0)); }
+    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length };
+  } finally { lock.releaseLock(); }
+}
+// lê uma planilha inteira (ex.: a planilha antiga do marketing, para a importação única): títulos + linhas, como aparecem na tela
+function leadsLerTudo_(o) {
+  const ss = SpreadsheetApp.openById(leadsId_(o.id)), sh = leadsAba_(ss), last = sh.getLastRow(), lc = sh.getLastColumn();
+  if (last < 1) return { ok: true, cab: [], linhas: [], nome: ss.getName() };
+  const v = sh.getRange(1, 1, Math.min(last, 3000), lc).getDisplayValues();
+  return { ok: true, cab: v[0], linhas: v.slice(1).filter(r => r.some(x => String(x).trim())), nome: ss.getName() };
 }
 function abas_() {
   const def = { Itens: ['id', 'tipo', 'fonte', 'processo', 'data', 'tribunal', 'órgão', 'título', 'texto', 'link', 'capturado em', 'publicação'],

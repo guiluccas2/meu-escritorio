@@ -1,0 +1,149 @@
+// Leads × planilha do Google (robô versão 11, simulado em memória — o código do robô roda de verdade num vm):
+// criar a planilha · linha nova → lead + “📞 Primeiro contato” · telefone igual não duplica · acompanhamento volta à planilha (etapa, contatos, motivo)
+// · follow-up (mandei mensagem → ver se respondeu → não respondeu ×3 → Perdido sem resposta) · conversa registrada retira a verificação
+// · reunião agendada vira compromisso · importação única da planilha antiga · tela 📊 Planilha · 390 px
+const {chromium}=require('playwright');const fs=require('fs'),path=require('path'),vm=require('vm');const seed=fs.readFileSync(__dirname+'/seed2.js','utf8');const ERR=[];const ok=(c,m)=>{console.log(c?'✔':'❌',m);if(!c)ERR.push(m);};
+/* ---------- planilhas simuladas (SpreadsheetApp) ---------- */
+const chain=()=>new Proxy({},{get:(t,k)=>k==='build'?()=>({}):()=>chain()});
+const fmtBR=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+class Rg{constructor(sh,r,c,nr=1,nc=1){Object.assign(this,{sh,r,c,nr,nc});}
+  getValues(){const o=[];for(let i=0;i<this.nr;i++){const row=this.sh.d[this.r-1+i]||[];o.push(Array.from({length:this.nc},(_,j)=>row[this.c-1+j]??''));}return o;}
+  getDisplayValues(){return this.getValues().map(r=>r.map(v=>v instanceof Date?fmtBR(v):String(v)));}
+  setValues(a){a.forEach((row,i)=>{const R=this.sh.d[this.r-1+i]=this.sh.d[this.r-1+i]||[];row.forEach((v,j)=>{R[this.c-1+j]=v;});});return this;}
+  setValue(v){return this.setValues([[v]]);} protect(){return {setDescription(){return this;},setWarningOnly(){}};}}
+for(const k of ['setFontWeight','setBackground','setFontColor','setWrap','setVerticalAlignment','setNumberFormat','setDataValidation','setNote'])Rg.prototype[k]=function(){return this;};
+class Sh{constructor(n){this.n=n;this.d=[];this.maxR=1000;this.maxC=26;}
+  getName(){return this.n;} setName(n){this.n=n;} getRange(r,c,nr,nc){return new Rg(this,r,c,nr,nc);}
+  getLastRow(){let n=this.d.length;while(n>0&&(this.d[n-1]||[]).every(v=>v===''||v==null))n--;return n;}
+  getLastColumn(){return Math.max(0,...this.d.map(r=>{let n=(r||[]).length;while(n>0&&(r[n-1]===''||r[n-1]==null))n--;return n;}));}
+  getMaxRows(){return this.maxR;} insertRowsAfter(a,n){this.maxR+=n;} getMaxColumns(){return this.maxC;} insertColumnsAfter(a,n){this.maxC+=n;}
+  setFrozenRows(){} setRowHeight(){} setColumnWidth(){} hideColumns(){} appendRow(a){this.d[this.getLastRow()]=a.slice();}}
+const PLAN={};let nP=0;
+class Ss{constructor(nome){this.id='planilha'+(++nP)+'_abcdefghijklmnopqrstu';this.nome=nome;this.abas=[new Sh('Página1')];PLAN[this.id]=this;}
+  getId(){return this.id;} getUrl(){return 'https://docs.google.com/spreadsheets/d/'+this.id+'/edit';} getName(){return this.nome;}
+  getSheets(){return this.abas;} getSheetByName(n){return this.abas.find(a=>a.n===n)||null;} insertSheet(n){const s=new Sh(n);this.abas.push(s);return s;}}
+const ativa=new Ss('Robô');
+const ctx={console,Logger:{log(){}},Date,
+  Utilities:{formatDate:(d,tz,f)=>f==='dd/MM/yyyy'?fmtBR(new Date(d)):new Date(d).toISOString().slice(0,10)},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>({TOKEN:'tk'})[k]||null,setProperty(){}})},
+  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+  ContentService:{createTextOutput:t=>({getContent:()=>t,setMimeType(){return this;}}),MimeType:{JSON:'json',JAVASCRIPT:'js'}},
+  SpreadsheetApp:{create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>chain()}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/../robo/robo-escritorio.gs','utf8'),ctx);
+const robo=corpoTxt=>{const c=JSON.parse(corpoTxt);const o=c._get?vm.runInContext('doGet0_',ctx)({parameter:{...c,token:'tk'}}):vm.runInContext('doPost0_',ctx)({postData:{contents:JSON.stringify({...c,token:'tk'})}});return o.getContent();};
+// helpers da planilha: linha por título, como o marketing preencheria
+const cab=id=>PLAN[id].abas[0].d[0];
+const addLinha=(id,o)=>{const sh=PLAN[id].abas[0],c=cab(id),r=c.map(h=>o[h]??'');sh.d[sh.getLastRow()]=r;return sh.getLastRow();};
+const linhas=id=>{const sh=PLAN[id].abas[0],c=cab(id);return sh.d.slice(1,sh.getLastRow()).map(r=>Object.fromEntries(c.map((h,i)=>[h,r[i]instanceof Date?fmtBR(r[i]):String(r[i]??'')])));};
+(async()=>{
+const b=await chromium.launch();const errs=[];
+const abrir=async opt=>{const cx=await b.newContext(opt);await cx.route('https://**',r=>r.abort());const p=await cx.newPage();p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());
+  await p.exposeFunction('roboFake',robo);
+  await p.goto('file://'+path.resolve(__dirname,'..','index.html'));await p.waitForTimeout(600);await p.evaluate(`(function(){const t=today();${seed}})()`);
+  await p.evaluate(()=>{const mc=monCfg;monCfg=()=>({...mc(),roboUrl:'https://robo.test',roboToken:'tk'});roboChamar=async(params,corpo)=>{const j=JSON.parse(await roboFake(JSON.stringify(params?{...params,_get:1}:corpo)));if(!j.ok)throw new Error(j.erro||'erro no robô');return j;};});
+  return p;};
+const p=await abrir({viewport:{width:1280,height:900}});
+const tit=()=>p.evaluate(()=>document.getElementById('modal').classList.contains('hidden')?'':document.getElementById('mTitle').textContent);
+// lead que já estava no sistema (cadastrado à mão)
+await p.evaluate(()=>{const l=upsert('leads',{nome:'Carlos Já Cadastrado',telefone:'(14) 99777-1111',status:'Aguardando cliente',origem:'Instagram'});window._carlos=l.id;});
+ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 11');
+// 1) criar a planilha nova: colunas combinadas; já recebe os leads do sistema
+const pl=await p.evaluate(async()=>{const r=await lpCriar();return {id:r.id,cfg:lpCfg().id};});
+const C=cab(pl.id);ok(C.join('|')==='Data|Nome|Telefone / WhatsApp|Cidade / UF|Origem|Área|Motivo da procura|Observações|Etapa|Último contato|Próximo contato|Motivo da perda|No sistema|ID (não mexer)','colunas da planilha nova: '+C.join('|'));
+ok(!C.some(h=>/e-?mail|indicado/i.test(h)),'sem E-mail e sem Indicado por');
+let L=linhas(pl.id);ok(L.length===1&&L[0].Nome==='Carlos Já Cadastrado'&&L[0].Etapa==='Aguardando cliente'&&/^✔ /.test(L[0]['No sistema'])&&L[0]['ID (não mexer)'],'lead que já existia foi para a planilha '+JSON.stringify(L[0]));
+// 2) marketing preenche linhas: uma nova e uma do Carlos (telefone em outro formato)
+const hoje=await p.evaluate(()=>today());
+addLinha(pl.id,{'Data':'01/12/2026','Nome':'Ana Pereira','Telefone / WhatsApp':'14 98888-2222','Cidade / UF':'Bauru/SP','Origem':'google','Área':'Previdenciário','Motivo da procura':'Aposentadoria negada','Observações':'Já tem o CNIS'});
+addLinha(pl.id,{'Nome':'Carlos (repetido)','Telefone / WhatsApp':'+55 14 99777-1111','Cidade / UF':'Jaú/SP','Origem':'Indicação'});
+addLinha(pl.id,{'Nome':'Bruno Novo','Telefone / WhatsApp':'11 97777-3333','Origem':'TikTok','Área':'Área Inexistente'});
+const r1=await p.evaluate(()=>lpBuscar('manual'));ok(r1.novos===2&&r1.ligados===1&&!r1.erro,'busca: 2 novos + 1 ligado sem duplicar '+JSON.stringify(r1));
+const ana=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Ana Pereira'),pz=byId('prazos',l.prazoId);return {st:l.status,or:l.origem,ar:l.area,as:l.assunto,ds:l.descricao,pc:l.primeiroContato.slice(0,10),pz:pz&&{t:pz.titulo,d:pz.data,c:contatoDe(pz)},id:l.id};});
+ok(ana.st==='Em atendimento'&&ana.or==='Google'&&ana.ar==='Previdenciário'&&ana.as==='Aposentadoria negada'&&ana.ds==='Já tem o CNIS'&&ana.pc==='2026-12-01','lead criado da linha '+JSON.stringify(ana));
+ok(ana.pz&&ana.pz.t==='📞 Primeiro contato com Ana Pereira'&&ana.pz.d===hoje&&ana.pz.c==='Lead','tarefa “Primeiro contato” para hoje (em Contatos a fazer)');
+const car=await p.evaluate(id=>({n:db.leads.filter(x=>/Carlos/.test(x.nome)).length,cid:byId('leads',id).cidade,st:byId('leads',id).status}),await p.evaluate(()=>_carlos));
+ok(car.n===1&&car.cid==='Jaú/SP'&&car.st==='Aguardando cliente','Carlos não duplicou; cidade vazia completada; etapa mantida');
+const bru=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Bruno Novo');return {or:l.origem,ar:l.area,ds:l.descricao,lista:OPT.origemLead.includes('TikTok')};});
+ok(bru.or==='TikTok'&&bru.lista&&!bru.ar&&/Área informada na planilha: Área Inexistente/.test(bru.ds),'origem nova entra na lista; área desconhecida vai para a descrição');
+L=linhas(pl.id);ok(L.length===4&&L.every(x=>x['ID (não mexer)']&&/^✔ /.test(x['No sistema'])),'todas as linhas marcadas com ID e “✔ No sistema”');
+ok(L.find(x=>x.Nome==='Ana Pereira').Etapa==='Em atendimento'&&/^\d\d\/\d\d\/\d{4}/.test(L.find(x=>x.Nome==='Ana Pereira')['Próximo contato']),'acompanhamento da Ana na planilha');
+const ids=new Set(L.map(x=>x['ID (não mexer)']));ok(ids.size===3,'linha repetida do Carlos aponta para o mesmo lead');
+const r2=await p.evaluate(()=>lpBuscar('manual'));ok(r2.novos===0&&r2.ligados===0,'2ª busca não traz nada de novo');
+// 3) follow-up da Ana: concluir o 1º contato com “mandei mensagem” → ver se respondeu (2 dias) → não respondeu ×3 → Perdido (sem resposta)
+await p.evaluate(id=>A.prazoConcluir({id:byId('leads',id).prazoId}),ana.id);await p.waitForTimeout(200);
+await p.click('label.chk:has(input[name=como][value="msg"])');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(300);
+let fa=await p.evaluate(id=>{const l=byId('leads',id),pz=byId('prazos',l.prazoId);return {t:pz.titulo,d:pz.data,v:pz.leadVer,st:l.status,ct:l.contatoTipo};},ana.id);
+ok(fa.t==='👀 Ver se Ana Pereira respondeu'&&fa.d===await p.evaluate(()=>addDays(today(),2))&&fa.v&&fa.st==='Em atendimento','mandei mensagem → “ver se respondeu” em 2 dias');
+for(const [n,dias] of [[1,5],[2,10]]){await p.evaluate(id=>A.leadVer({id:byId('leads',id).prazoId,r:'nao'}),ana.id);await p.waitForTimeout(200);
+  ok(await p.inputValue('[name=prox]')===await p.evaluate(d=>addDays(today(),d),dias),`${n}ª sem resposta: próxima verificação em ${dias} dias`);
+  await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(250);}
+fa=await p.evaluate(id=>({st:byId('leads',id).status,sr:byId('leads',id).semResposta,ant:byId('leads',id).etapaAntesFU}),ana.id);ok(fa.st==='Follow-up'&&fa.sr===2&&fa.ant==='Em atendimento','Follow-up com 2 tentativas');
+await p.evaluate(id=>A.leadVer({id:byId('leads',id).prazoId,r:'nao'}),ana.id);await p.waitForTimeout(200);
+const lim=await p.evaluate(()=>({acao:mForm.querySelector('[name=acao]:checked')?.value,txt:document.querySelector('.lvLim')?.textContent||''}));ok(lim.acao==='perder'&&/3ª tentativa/.test(lim.txt),'3ª sem resposta sugere Perdido');
+await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(300);
+fa=await p.evaluate(id=>{const l=byId('leads',id);return {st:l.status,mp:l.motivoPerda,pend:db.prazos.filter(x=>x.leadId===id&&!x.concluido).length,cv:db.conversas.filter(c=>c.leadId===id&&/sem resposta/.test(c.assunto)).length};},ana.id);
+ok(fa.st==='Perdido'&&fa.mp==='Sem resposta'&&!fa.pend&&fa.cv===3,'Perdido (sem resposta), sem tarefa pendente, 3 tentativas no histórico '+JSON.stringify(fa));
+// 4) Bruno: mandei mensagem, depois o lead respondeu por outro caminho (Registrar contato) → a verificação some sozinha
+const bid=await p.evaluate(()=>db.leads.find(x=>x.nome==='Bruno Novo').id);
+await p.evaluate(id=>A.prazoConcluir({id:byId('leads',id).prazoId}),bid);await p.waitForTimeout(200);await p.click('label.chk:has(input[name=como][value="msg"])');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(250);
+const verB=await p.evaluate(id=>byId('leads',id).prazoId,bid);
+await p.evaluate(id=>upsert('conversas',{leadId:id,dataHora:nowLocal(),canal:'WhatsApp',iniciadoPor:'cliente',assunto:'Respondeu',relato:'Oi, tenho interesse'}),bid);await p.waitForTimeout(150);
+const rb=await p.evaluate(({id,v})=>({existe:!!byId('prazos',v),pz:byId('leads',id).prazoId,ct:byId('leads',id).contatoTipo}),{id:bid,v:verB});ok(!rb.existe&&!rb.pz&&!rb.ct,'conversa registrada retirou o “ver se respondeu” '+JSON.stringify(rb));
+// 5) Reunião agendada pelo funil: pede data/hora → compromisso “Reunião” na Agenda (não em Contatos a fazer)
+const dReu=await p.evaluate(()=>addDays(today(),3));
+await p.evaluate(id=>setLeadStatus(byId('leads',id),'Reunião agendada'),bid);await p.waitForTimeout(200);ok(/Reunião agendada/.test(await tit()),'mover para Reunião agendada abre a data');
+await p.fill('[name=reuniaoData]',dReu);await p.fill('[name=reuniaoHora]','15:00');await p.fill('[name=reuniaoLocal]','Escritório');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(250);
+const reu=await p.evaluate(id=>{const l=byId('leads',id),pz=byId('prazos',l.reuniaoId);return {st:l.status,pz:pz&&{t:pz.titulo,tipo:pz.tipo,d:pz.data,h:pz.hora,loc:pz.local,c:contatoDe(pz)}};},bid);
+ok(reu.st==='Reunião agendada'&&reu.pz&&reu.pz.tipo==='Reunião'&&reu.pz.d===dReu&&reu.pz.h==='15:00'&&reu.pz.loc==='Escritório'&&reu.pz.c==='','reunião na Agenda '+JSON.stringify(reu));
+await p.evaluate(()=>go('#/leads'));await p.waitForTimeout(300);
+ok(await p.evaluate(()=>/🤝 reunião/.test(document.querySelector('.kcol[data-col="Reunião agendada"]').innerText)),'cartão do funil mostra a reunião');
+// concluir a reunião abre o registro (como foi a reunião)
+await p.evaluate(id=>A.prazoConcluir({id:byId('leads',id).reuniaoId}),bid);await p.waitForTimeout(200);ok(/Concluir a reunião/.test(await tit()),'concluir a reunião abre o registro');await p.click('#mCancel');
+// Perdido pelo funil pede o motivo (lista)
+const cid=await p.evaluate(()=>_carlos);await p.evaluate(id=>setLeadStatus(byId('leads',id),'Perdido'),cid);await p.waitForTimeout(200);
+await p.selectOption('[name=motivoPerda]','Achou caro');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(200);
+ok(await p.evaluate(id=>byId('leads',id).status==='Perdido'&&byId('leads',id).motivoPerda==='Achou caro',cid),'Perdido pelo funil grava o motivo da lista');
+// 6) a planilha recebe o acompanhamento
+await p.evaluate(()=>lpSync(true));L=linhas(pl.id);
+const la=L.find(x=>x.Nome==='Ana Pereira'),lb=L.find(x=>x.Nome==='Bruno Novo'),lc=L.find(x=>x.Nome==='Carlos Já Cadastrado');
+ok(la.Etapa==='Perdido'&&la['Motivo da perda']==='Sem resposta'&&la['Próximo contato']===''&&la['Último contato']===fmtBR(new Date()),'Ana na planilha: Perdido / Sem resposta / último contato hoje '+JSON.stringify(la));
+ok(lb.Etapa==='Reunião agendada'&&/\(reunião\)/.test(lb['Próximo contato']),'Bruno na planilha: reunião no próximo contato');
+ok(lc.Etapa==='Perdido'&&lc['Motivo da perda']==='Achou caro','Carlos na planilha: Perdido / Achou caro');
+ok(lb['Cidade / UF']===''&&L.find(x=>x.Nome==='Ana Pereira')['Observações']==='Já tem o CNIS','sistema não reescreve o que o marketing digitou');
+// lead cadastrado no app vai para a planilha (linha nova)
+await p.evaluate(()=>{upsert('leads',{nome:'Diana Do App',telefone:'11 95555-0000',status:'Proposta enviada'});});await p.evaluate(()=>lpSync(true));
+ok(linhas(pl.id).some(x=>x.Nome==='Diana Do App'&&x.Etapa==='Proposta enviada'),'lead cadastrado no app ganhou linha na planilha');
+// 7) importação única da planilha antiga do marketing (colunas do print do usuário)
+const antiga=new Ss('Leads marketing');const sa=antiga.abas[0];
+sa.d=[['Nome','Telefone','Cidade','Data','Motivo da procura','Origem','Status','Último contato','Próxima ação','Próximo contato','Motivo encerramento','Observações'],
+  ['Eva Antiga','14 91111-0001','Bauru','10/11/2026','Revisão da vida toda','Instagram','Em atendimento','20/11/2026','Pedir documentos','10/01/2099','','Primeira conversa ok'],
+  ['Fábio Antigo','14 91111-0002','Jaú','05/11/2026','Trabalhista','Google','Aguardando retorno','18/11/2026','','','',''],
+  ['Gil Antigo','14 91111-0003','','01/10/2026','Inventário','Indicação','Contrato fechado','15/10/2026','','','',''],
+  ['Hugo Antigo','14 91111-0004','','01/09/2026','Divórcio','Site','Encerrado','10/09/2026','','','Valor alto demais',''],
+  ['Ana P.','(14) 98888-2222','','','','','Em atendimento','','','','',''],
+  ['Ivo Estranho','14 91111-0005','','','','','Status maluco','','','','','']];
+const pv=await p.evaluate(async id=>{const r=await lpImportarAntiga('https://docs.google.com/spreadsheets/d/'+id+'/edit?gid=0#gid=0');return {total:r.total,novos:r.novos,ja:r.ja,porSt:r.porSt,desc:r.desc};},antiga.id);
+ok(pv.total===6&&pv.novos===5&&pv.ja===1&&pv.desc.join()==='Status maluco','prévia da importação '+JSON.stringify(pv));
+const ia=await p.evaluate(async id=>{const r=await lpImportarAntiga(id);return lpAntigaAplicar(r.linhas);},antiga.id);ok(ia.novos===5,'importou 5 (Ana não duplicou)');
+const st=await p.evaluate(()=>Object.fromEntries(db.leads.filter(l=>l.planOrigem==='antiga').map(l=>[l.nome,[l.status,l.motivoPerda||'',l.proximoContato||'',l.fechadoEm||''].join('/')])));
+ok(st['Eva Antiga']==='Em atendimento//2099-01-10/'&&st['Fábio Antigo']==='Aguardando cliente///'&&/^Fechado\/\/\/2026-10-15$/.test(st['Gil Antigo'])&&st['Hugo Antigo']==='Perdido/Valor alto demais//2026-09-10'&&st['Ivo Estranho']==='Em atendimento///','etapas da planilha antiga '+JSON.stringify(st));
+ok(await p.evaluate(()=>OPT.motivoPerda.includes('Valor alto demais')&&db.leads.filter(l=>/^Ana/.test(l.nome)).length===1),'motivo de encerramento entrou na lista; Ana não duplicou');
+ok(await p.evaluate(()=>/Próxima ação \(planilha antiga\): Pedir documentos/.test(db.leads.find(l=>l.nome==='Eva Antiga').orientacao)&&db.leads.find(l=>l.nome==='Eva Antiga').prazoId),'próxima ação vira orientação; próximo contato futuro vira tarefa');
+ok(await p.evaluate(()=>!db.leads.find(l=>l.nome==='Gil Antigo').pessoaId),'contrato fechado antigo não cria cliente sozinho');
+await p.evaluate(()=>lpSync(true));ok(linhas(pl.id).filter(x=>/Antigo|Antiga|Estranho/.test(x.Nome)).length===5,'leads antigos foram para a planilha nova');
+const prob=await p.evaluate(()=>vincProblemas().filter(x=>/lead|Origem|motivo|Etapa/i.test(JSON.stringify(x))));ok(!prob.length,'Verificação sem referências quebradas '+JSON.stringify(prob).slice(0,200));
+// 8) tela 📊 Planilha
+await p.evaluate(()=>go('#/leads'));await p.waitForTimeout(300);
+ok(await p.evaluate(()=>!!document.querySelector('#view h1 [data-act="leadPlan"]')&&/planilha: buscada/.test(document.querySelector('#view .toolbar').innerText)),'botão 📊 Planilha e situação na tela de Leads');
+await p.evaluate(()=>A.leadPlan());await p.waitForTimeout(200);ok(/Planilha de leads/.test(await tit())&&!!(await p.$('#lpBuscar')),'tela da planilha');
+await p.evaluate(()=>mForm.querySelectorAll('details').forEach(d=>d.open=true));await p.fill('[name=fuDias]','3, 7');await p.fill('[name=fuMax]','2');await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(200);
+ok(await p.evaluate(()=>JSON.stringify(leadFUCfg())==='{"dias":[3,7],"max":2}'),'intervalos do follow-up configuráveis');
+// 9) celular
+const c=await abrir({...devices()});
+await c.evaluate(()=>{upsert('leads',{nome:'Lead Cel',status:'Em atendimento',telefone:'11999990000',proximoContato:today(),contatoTipo:'ver',lembrete:true});sincronizarLembreteLead(db.leads.find(x=>x.nome==='Lead Cel'));});
+for(const [n,fn] of [['planilha','A.leadPlan()'],['respondeu?','A.leadVer({id:db.leads.find(x=>x.nome==="Lead Cel").prazoId,r:"nao"})'],['funil','closeModal();go("#/leads")'],['início','closeModal();go("#/")']]){
+  await c.evaluate(fn);await c.waitForTimeout(300);const w=await c.evaluate(()=>{let m=0;document.querySelectorAll('#modal:not(.hidden) *, #view .card *').forEach(e=>{const r=e.getBoundingClientRect();if(r.width&&r.right>m&&!e.closest('.kanban,.tablewrap'))m=r.right;});return Math.round(m);});
+  ok(w<=391,`celular: ${n} cabe em 390 px (${w})`);if(process.env.FOTOS)await c.screenshot({path:require('os').tmpdir()+'/lp_'+n.replace(/\W/g,'')+'.png'});}
+ok(await c.evaluate(()=>!!document.querySelector('[data-act="leadVer"][data-r="nao"]')),'Contatos a fazer mostra “📵 não respondeu”');
+console.log('errs',errs);if(errs.length)ERR.push('erros na página');console.log('ERROS',ERR);await b.close();})();
+function devices(){return require('playwright').devices['iPhone 13'];}

@@ -58,7 +58,7 @@ input[type=radio]{width:auto;flex:0 0 auto;transform:scale(1.15);cursor:pointer;
 .mini{font:inherit;font-size:12.5px;border:1px solid var(--line);background:transparent;color:var(--muted);padding:3px 9px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .mini:hover{color:var(--pri);border-color:var(--pri)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}.grid2>*{min-width:0}
 .grid2>.card{margin-bottom:0}
 .cols{display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:start}
 .stack>.card{margin-bottom:16px}
@@ -118,7 +118,7 @@ tr[data-href]{cursor:pointer}tr[data-href]:hover td{background:var(--priSoft)}
 .kanban{display:grid;grid-template-columns:repeat(6,minmax(200px,1fr));gap:12px;overflow-x:auto;padding-bottom:10px}
 .kcol{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:200px}
 .kcol.over{outline:2px dashed var(--pri2)}
-.kcol h3{font-size:13.5px;margin:0 0 10px;display:flex;justify-content:space-between}
+.kcol h3{font-size:13.5px;margin:0 0 10px;display:flex;justify-content:space-between}.kcol h3[title]{cursor:help}@media (max-width:640px){.li.liMuitos{flex-wrap:wrap}.li.liMuitos>.grow{flex:1 1 calc(100% - 30px)}.li.liMuitos>.mini,.li.liMuitos>a.mini,.li.liMuitos>details{margin-top:2px}}.kInfo{color:var(--muted);font-weight:400;font-size:12px}
 .kcard{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;cursor:grab;font-size:13.5px}
 .kcard:hover{border-color:var(--pri2)}
 .kcard b{display:block;font-size:14.5px}

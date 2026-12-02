@@ -37,6 +37,7 @@ Endereço: **https://guiluccas2.github.io/meu-escritorio/**
 | `PLANO-DIGITALIZAR.md` | Plano do Digitalizar combinado com o usuário (o que fazer, o que manter e o que não fazer) |
 | `js/compromissos.js` | Compromissos: subtipos por tipo, lembretes e preparação, e-mails automáticos, recorrência, arquivos no Google Drive (pasta do cliente/processo), vínculos e próximos passos |
 | `js/workflows.js` | Workflows (automatizações): gatilhos, passos, execução automática com desfazer, histórico e execução manual pelas fichas |
+| `js/leads-planilha.js` | Leads × planilha do Google compartilhada com o marketing (pelo robô, versão 11): criar a planilha, linhas novas viram leads (com “Primeiro contato”), acompanhamento atualizado na planilha, importação única da planilha antiga; botões “respondeu / não respondeu” do follow-up |
 | `js/backup.js` | Backups automáticos: cópias a cada X minutos no aparelho (IndexedDB, gzip) e no Dropbox, cópia antes de exclusões em massa, alerta de perda, restauração com desfazer, retenção |
 | `js/verificacao.js` | Verificação do sistema: vínculos entre listas, workflows, tags, campos e configurações; prazos sem data; ligações quebradas; correção segura |
 | `js/plano-contas.js` | Plano de contas (escritório e pessoal), contas bancárias/caixa, planos de recebimento/pagamento e a aba Cadastros do Financeiro |
@@ -60,7 +61,7 @@ Endereço: **https://guiluccas2.github.io/meu-escritorio/**
 | `js/logo.js`, `js/inicio.js` | logotipo e inicialização |
 | `manifest.webmanifest`, `sw.js` | instalação como aplicativo e funcionamento sem internet |
 | `icon-*.png`, `apple-touch-icon*.png`, `favicon-64.png` | ícone "GG" do app |
-| `robo/robo-escritorio.gs` | robô do Google Apps Script (DataJud e e-mail diário das 8h). Não é publicado no site: o código é colado no Apps Script. |
+| `robo/robo-escritorio.gs` | robô do Google Apps Script (DataJud e e-mail diário das 8h; versão 11: planilha de leads — rode “autorizarPlanilhaLeads”). Não é publicado no site: o código é colado no Apps Script. |
 
 ## Configuração (uma vez só)
 

@@ -211,10 +211,12 @@ const A = {
     if(prompt('Para confirmar, digite APAGAR') !== 'APAGAR') return; if(typeof bkDoTexto === 'function') bkDoTexto(JSON.stringify(db), 'antes de apagar tudo'); db = norm({}); save(); go('#/painel'); toast('Dados apagados'); },
 };
 function setLeadStatus(l, st){
+  if(st === l.status) return;
+  if(st === 'Reunião agendada') return formLeadEtapaRapida(l, st);   // pede data e hora: a reunião vai para a Agenda
+  if(st === 'Perdido') return formLeadEtapaRapida(l, st);            // pede o motivo (lista)
   const fim = ['Fechado', 'Perdido'].includes(st);
-  upsert('leads', {id:l.id, status:st, fechadoEm:fim ? (l.fechadoEm || today()) : ''}); sincronizarLembreteLead(byId('leads', l.id)); render();
+  upsert('leads', {id:l.id, status:st, fechadoEm:fim ? (l.fechadoEm || today()) : '', ...(st === 'Follow-up' ? {etapaAntesFU:l.status} : {etapaAntesFU:''})}); sincronizarLembreteLead(byId('leads', l.id)); render();
   if(st === 'Fechado' && !l.pessoaId) setTimeout(() => convertLead(l.id), 50);
-  if(st === 'Perdido'){ const m = prompt('Motivo da perda (opcional):', l.motivoPerda || ''); if(m !== null){ upsert('leads', {id:l.id, motivoPerda:m}); render(); } }
 }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');

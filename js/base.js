@@ -46,7 +46,17 @@ const TIPO_POR_PAPEL = {representante:'Representante legal', testemunha:'Testemu
 const poloCliente = p => POLO_ATIVO.includes(p?.posicao) ? 'ativo' : POLO_PASSIVO.includes(p?.posicao) ? 'passivo' : '';
 const poloOposto = p => poloCliente(p) === 'passivo' ? 'ativo' : 'passivo';
 // etapas do funil de leads (iguais às etiquetas do WhatsApp do escritório). Documento = o lead deve documentos; Follow-up = o lead não responde
-const LEAD_ETAPAS = ['Novo','Documento','Análise','Atendimento','Follow-up','Fechado','Perdido'];
+const LEAD_ETAPAS = ['Em atendimento','Reunião agendada','Aguardando cliente','Proposta enviada','Follow-up','Fechado','Perdido'];
+// significado de cada etapa (aparece no formulário do lead e no título das colunas do funil)
+const LEAD_DESC = {'Em atendimento':'Conversa em andamento: estamos entendendo o caso. A próxima ação é do escritório.',
+  'Reunião agendada':'Reunião marcada com data e hora (fica na Agenda). Prepare-se para a reunião.',
+  'Aguardando cliente':'O lead está respondendo e combinou de enviar algo ou decidir (documentos, uma resposta). Espera combinada: cobre na data do próximo contato.',
+  'Proposta enviada':'Honorários / contrato enviados; falta o lead aceitar e assinar. Insista no fechamento.',
+  'Follow-up':'O lead parou de responder (depois do 1º contato ou de algumas conversas). O sistema conta as tentativas e agenda as cobranças.',
+  'Fechado':'Contrato assinado: o lead vira cliente.', 'Perdido':'Não seguiu. Escolha o motivo da perda (a lista aceita motivos novos).'};
+// versão 3 das etapas (dez/2026): sai “Novo” (o lead só é cadastrado depois de conversar), “Documento” e “Análise”
+const LEAD_ETAPAS_V2 = {'Novo':'Em atendimento', 'Atendimento':'Em atendimento', 'Documento':'Em atendimento', 'Análise':'Em atendimento'};
+const MOTIVOS_PERDA = ['Sem resposta','Achou caro','Caso inviável / sem direito','Fechou com outro escritório','Fora da área de atuação','Outro'];
 const LEAD_ETAPAS_V1 = {'Em contato':'Novo', 'Reunião agendada':'Atendimento', 'Proposta enviada':'Follow-up'};
 function norm(d){
   d = d && typeof d === 'object' ? d : {}; COL.forEach(c => { if(!Array.isArray(d[c])) d[c] = []; }); d.meta = d.meta || {};
@@ -75,6 +85,24 @@ function norm(d){
     (Array.isArray(d.meta.workflows) ? d.meta.workflows : []).forEach(w => { (w.gatilhos || []).forEach(g => { if(g.etapa) g.etapa = troca(g.etapa); if(g.ev === 'campo_mudou' && g.col === 'leads' && g.campo === 'status' && g.valor) g.valor = troca(g.valor); });
       (w.passos || []).forEach(ps => { if(ps.acao === 'campo' && ps.onde === 'lead' && ps.campo === 'status' && ps.valor) ps.valor = troca(ps.valor); }); });
     d.meta.leadEtapasV2 = true; }
+  // leads: etapas versão 3 (Em atendimento · Reunião agendada · Aguardando cliente · Proposta enviada · Follow-up · Fechado · Perdido); cópia de segurança antes
+  if(!d.meta.leadEtapasV3){ const M = LEAD_ETAPAS_V2, troca = v => M[v] || v;
+    if(d.leads.some(l => M[l.status]) && typeof bkDoTexto === 'function') bkDoTexto(JSON.stringify(d), 'antes de mudar as etapas dos leads (versão 3)');
+    d.leads.forEach(l => { l.status = troca(l.status); });
+    const L = d.meta.listas && d.meta.listas.statusLead;
+    if(Array.isArray(L)){ const its = []; L.forEach(x => { const v = troca(x.v); if(!its.some(y => y.v === v)) its.push({...x, v}); });
+      LEAD_ETAPAS.forEach(v => { if(!its.some(y => y.v === v)) its.push({v}); });
+      const pos = v => LEAD_ETAPAS.indexOf(v) + 1 || LEAD_ETAPAS.indexOf('Follow-up') + 1.5;   // etapas próprias do usuário ficam antes de Fechado
+      d.meta.listas.statusLead = its.sort((a, b) => pos(a.v) - pos(b.v)); }
+    const o = d.meta.leadOrdem; if(o) Object.keys(M).forEach(k => { if(k in o){ if(!(M[k] in o)) o[M[k]] = o[k]; delete o[k]; } });
+    (Array.isArray(d.meta.workflows) ? d.meta.workflows : []).forEach(w => { (w.gatilhos || []).forEach(g => { if(g.etapa) g.etapa = troca(g.etapa); if(g.ev === 'campo_mudou' && g.col === 'leads' && g.campo === 'status' && g.valor) g.valor = troca(g.valor); });
+      (w.passos || []).forEach(ps => { if(ps.acao === 'campo' && ps.onde === 'lead' && ps.campo === 'status' && ps.valor) ps.valor = troca(ps.valor); }); });
+    // motivos da perda viram lista: os já digitados entram na lista (não ficam como referência quebrada na Verificação)
+    const mot = [...new Set(d.leads.map(l => String(l.motivoPerda || '').trim()).filter(Boolean))].filter(v => !MOTIVOS_PERDA.includes(v));
+    if(mot.length){ d.meta.listas = d.meta.listas || {}; const its = Array.isArray(d.meta.listas.motivoPerda) ? d.meta.listas.motivoPerda : MOTIVOS_PERDA.map(v => ({v}));
+      mot.forEach(v => { if(!its.some(x => x.v === v)) its.splice(Math.max(0, its.findIndex(x => x.v === 'Outro')), 0, {v}); }); d.meta.listas.motivoPerda = its; }
+    d.leads.forEach(l => { if(l.motivoPerda) l.motivoPerda = String(l.motivoPerda).trim(); });
+    d.meta.leadEtapasV3 = true; }
   // pastas dos clientes no formato P0000 (152 → P0152)
   if(!d.meta.pastaV2){ d.pessoas.forEach(p => { const v = String(p.pasta || '').trim(), m = v.match(/^[pP]?\s*0*(\d+)$/); if(m) p.pasta = 'P' + String(+m[1]).padStart(4, '0'); }); d.meta.pastaV2 = true; }
   // migração da versão 1 (honorários -> financeiro)
@@ -276,7 +304,8 @@ const LISTAS = [
   {k:'sistema', nome:'Sistemas de tramitação', padrao:['PJe','PJe — Justiça do Trabalho','eproc','e-SAJ','Projudi','SEEU','e-STJ','e-STF (Peticionamento)','Creta','Tucujuris','PROCON / Administrativo','SEI','Físico (autos em papel)','Outro'], fixos:[], usos:[['processos','sistema']]},
   {k:'tipoAnd', nome:'Tipos de andamento', padrao:['Publicação / Intimação','Despacho','Decisão','Sentença','Acórdão','Petição protocolada','Audiência','Juntada','Movimentação (tribunal)','Movimentação (PUSH)','Movimentação (DataJud)','Outro'], fixos:[], usos:[['andamentos','tipo']]},
   {k:'origemLead', nome:'Origem dos leads', padrao:['Indicação','Instagram','Facebook','Google','Site','WhatsApp','Cliente antigo','Outro'], fixos:[], usos:[['leads','origem']]},
-  {k:'statusLead', nome:'Etapas do funil de leads', padrao:LEAD_ETAPAS, fixos:['Novo','Fechado','Perdido'], usos:[['leads','status']]},
+  {k:'statusLead', nome:'Etapas do funil de leads', padrao:LEAD_ETAPAS, fixos:['Em atendimento','Follow-up','Fechado','Perdido'], usos:[['leads','status']]},
+  {k:'motivoPerda', nome:'Motivos da perda (leads)', padrao:MOTIVOS_PERDA, fixos:['Sem resposta'], usos:[['leads','motivoPerda']]},
   {k:'forma', nome:'Formas de pagamento', padrao:['PIX','Transferência','Boleto','Dinheiro','Cartão','Cartão de débito','Cheque','Alvará','Depósito judicial','Débito automático','Outro'], fixos:[], usos:[['financeiro','forma']]},
   {k:'tipoServico', nome:'Tipos de serviço', padrao:['Acompanhamento em reunião','Análise de contrato','Elaboração de contrato','Cobrança extrajudicial','Consultoria','Parecer','Palestra','Notificação extrajudicial','Inventário extrajudicial','Divórcio extrajudicial','Testamento','Assessoria mensal','Regularização de imóvel'], fixos:[], usos:[['processos','tipoServico']]},
   {k:'statusServ', nome:'Status dos serviços', padrao:['Em andamento','Aguardando cliente','Concluído','Cancelado'], fixos:['Concluído','Cancelado'], usos:[['processos','statusServ']]},
@@ -298,7 +327,7 @@ const listaDef = k => LISTAS.find(x => x.k === k);
 function listaItens(k){ const d = listaDef(k), m = db.meta.listas?.[k]; return Array.isArray(m) ? m : d.padrao.map(v => ({v})); }
 const L = k => listaItens(k).filter(x => !x.oculto).map(x => x.v);
 ['tipoPessoa','area','statusProc','posicao','canal','tipoPrazo','origemLead','statusLead','forma'].forEach(k => { delete OPT[k]; Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}); });
-['contatoCom','tipoServico','statusServ','situacaoServ','localArquivo','origemReceb','tipoDoc','sistema','relacao','tipoAnd','catAtend','subtipo','situacao','atividade','faseProc','situacaoProc','rito','acao','tribunal','comarca','vara','nacionalidade','estadoCivil','sexo','profissao','orgaoRG'].forEach(k => Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}));
+['contatoCom','motivoPerda','tipoServico','statusServ','situacaoServ','localArquivo','origemReceb','tipoDoc','sistema','relacao','tipoAnd','catAtend','subtipo','situacao','atividade','faseProc','situacaoProc','rito','acao','tribunal','comarca','vara','nacionalidade','estadoCivil','sexo','profissao','orgaoRG'].forEach(k => Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}));
 function addOpcao(k, v){ const its = listaItens(k).map(x => ({...x})); if(!its.some(x => x.v === v)) its.push({v}); else its.forEach(x => { if(x.v === v) delete x.oculto; }); db.meta.listas = {...(db.meta.listas || {}), [k]:its}; save(); }
 /* ===== VÍNCULOS entre módulos =====
    Tudo o que guarda valores de uma lista PELO NOME (workflows, cores/lembretes por tipo na Google Agenda, reagendamento, subtipos…)

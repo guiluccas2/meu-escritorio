@@ -693,13 +693,14 @@ function formWhats(id, modId){
 // mensagem padrão para o próximo contato com o lead
 const LEAD_FIM = ['Fechado', 'Perdido'];
 const leadAberto = l => !!l && !LEAD_FIM.includes(l.status);
-const LEAD_IC = {Novo:'🆕', Documento:'📄', 'Análise':'🔎', Atendimento:'🤝', 'Follow-up':'🔁', Fechado:'✔', Perdido:'✖'};
+const LEAD_IC = {'Em atendimento':'💬', 'Reunião agendada':'🤝', 'Aguardando cliente':'⏳', 'Proposta enviada':'📝', 'Follow-up':'🔁', Fechado:'✔', Perdido:'✖'};
+const leadEtapa1 = () => OPT.statusLead[0] || LEAD_ETAPAS[0];   // etapa de entrada de um lead novo
 // mensagem sugerida para o próximo contato, conforme a etapa do lead
 function msgLeadPadrao(l){
   const n = String(l.nome || '').trim().split(/\s+/)[0] || '', oi = `Olá, ${n}! Tudo bem? Aqui é Guilherme Garcia, advogado.`, docs = String(l.docsPedidos || '').trim();
-  if(l.status === 'Documento') return `${oi} Conseguiu separar ${docs ? 'os documentos (' + docs + ')' : 'os documentos que combinamos'}? Pode me mandar por aqui mesmo.`;
-  if(l.status === 'Análise') return `${oi} Já analisei a documentação do seu caso. Podemos conversar para eu explicar o que é possível fazer?`;
-  if(l.status === 'Atendimento') return `${oi} Passando para confirmar a nossa conversa sobre o seu caso. Podemos manter?`;
+  if(l.status === 'Aguardando cliente') return docs ? `${oi} Conseguiu separar os documentos (${docs})? Pode me mandar por aqui mesmo.` : `${oi} Passando para saber se conseguiu ver o que combinamos sobre o seu caso. Fico no aguardo.`;
+  if(l.status === 'Reunião agendada') return `${oi} Passando para confirmar a nossa reunião${l.reuniaoData ? ' de ' + fmtD(l.reuniaoData) + (l.reuniaoHora ? ' às ' + l.reuniaoHora : '') : ''}. Podemos manter?`;
+  if(l.status === 'Proposta enviada') return `${oi} Conseguiu analisar a proposta de honorários que enviei? Fico à disposição para tirar qualquer dúvida.`;
   if(l.status === 'Follow-up') return `${oi} Passando para saber se ainda tem interesse em seguir com o seu caso. Fico à disposição para conversarmos.`;
   return `${oi} Estou retornando o nosso contato sobre o seu caso${l.area ? ' na área ' + l.area.toLowerCase() : ''}. Podemos conversar?`;
 }
@@ -711,7 +712,8 @@ function sincronizarLembreteLead(l, gcal){   // gcal: caixa “Criar lembrete na
   // (data igual ou anterior à da tarefa cumprida: nada muda — editar o lead não reabre o que já foi feito)
   if(pz && pz.concluido){ if(!l.proximoContato || l.proximoContato <= pz.data || l.proximoContato < (pz.concluidoEm || '')) return; pz = null; }
   if(l.lembrete !== false && l.proximoContato && aberto){
-    const rec = {titulo:`📞 Contato com o lead: ${l.nome}`, tipo:'Tarefa', contatoCom:'Lead', data:l.proximoContato, leadId:l.id, pessoaId:l.pessoaId || '', obs:l.msgContato || '', situacao:'Pendente', concluido:false};
+    const tit = l.contatoTipo === 'ver' ? `👀 Ver se ${l.nome} respondeu` : l.contatoTipo === 'primeiro' ? `📞 Primeiro contato com ${l.nome}` : `📞 Contato com o lead: ${l.nome}`;
+    const rec = {titulo:tit, tipo:'Tarefa', contatoCom:'Lead', data:l.proximoContato, leadId:l.id, pessoaId:l.pessoaId || '', obs:l.msgContato || '', situacao:'Pendente', concluido:false, leadVer:l.contatoTipo === 'ver'};
     // a caixa do lead promete “(e na Google Agenda)”: pede o envio, salvo se esse lembrete foi tirado da Google Agenda à mão
     // já aberto à mão na tela do Google para esta mesma data: não pede o envio direto (não duplica o evento)
     if(GCAL_AUTO && !(pz && pz.gcalNao) && !(pz && pz.gcalId) && !(pz && pz.agendaEnviada && pz.agendaEnviada === pzKey({...pz, data:rec.data}))) rec.gcalPedido = true;
@@ -733,9 +735,13 @@ setTimeout(leadLembretesGcal, 4000);
 // blocos usados no cadastro do lead e na tela “Concluir contato”: etapa (botões) e próximo contato
 const leadCamposAndamento = l => [
   {k:'status', label:'Etapa', type:'radio', chips:true, full:true, options:() => [...OPT.statusLead, ...(l.status && !OPT.statusLead.includes(l.status) ? [l.status] : [])].map(v => ({v, t:(LEAD_IC[v] ? LEAD_IC[v] + ' ' : '') + v}))},
-  {k:'docsPedidos', label:'📄 Documentos pedidos ao lead', full:true, ph:'ex.: CNIS, carta de indeferimento, laudo médico'},
+  {type:'html', html:'<div class="small ldDesc" style="margin:-6px 0 6px;padding:6px 10px;border-radius:8px;background:var(--priSoft)"></div>'},
+  {k:'docsPedidos', label:'📄 O que o lead vai enviar / decidir (opcional)', full:true, ph:'ex.: CNIS, carta de indeferimento, laudo médico'},
+  {k:'reuniaoData', label:'🤝 Data da reunião', type:'date'},
+  {k:'reuniaoHora', label:'Horário', type:'time'},
+  {k:'reuniaoLocal', label:'Local / link da reunião', full:true, ph:'ex.: escritório, Google Meet, WhatsApp vídeo'},
   {k:'fechadoEm', label:'Data do encerramento', type:'date'},
-  {k:'motivoPerda', label:'Motivo da perda'}];
+  {k:'motivoPerda', label:'Motivo da perda', type:'select', options:() => [...OPT.motivoPerda, ...(l.motivoPerda && !OPT.motivoPerda.includes(l.motivoPerda) ? [l.motivoPerda] : [])], lista:'motivoPerda'}];
 const leadCamposProx = () => [
   {type:'grupo', label:'📞 Próximo contato'},
   {k:'proximoContato', label:'Data do próximo contato', type:'date'},
@@ -746,17 +752,21 @@ const leadCamposProx = () => [
 function leadFormLigar(f, l, nomeFn){
   const box = n => (f.elements[n] instanceof RadioNodeList ? f.elements[n][0] : f.elements[n])?.closest('.fld');
   const mostra = (n, v) => { const b = box(n); if(b) b.style.display = v ? '' : 'none'; };
-  const st = () => f.querySelector('[name=status]:checked')?.value || l.status || 'Novo';
+  const st = () => f.querySelector('[name=status]:checked')?.value || l.status || leadEtapa1();
   const msg = f.elements.msgContato, fe = f.elements.fechadoEm, lblFe = box('fechadoEm')?.querySelector('label'), docs = f.elements.docsPedidos;
   const sug = () => msgLeadPadrao({...l, nome:nomeFn ? nomeFn() : l.nome, area:f.elements.area ? f.elements.area.value : l.area, status:st(), docsPedidos:docs ? docs.value : ''});
   const auto = () => { if(msg && (!msg.value.trim() || msg.dataset.auto === '1')){ msg.value = sug(); msg.dataset.auto = '1'; } };
   if(msg){ if(!msg.value.trim()) auto(); msg.addEventListener('input', () => { msg.dataset.auto = '0'; }); }
   const atualiza = () => { const v = st(), fim = LEAD_FIM.includes(v);
-    mostra('docsPedidos', v === 'Documento'); mostra('fechadoEm', fim); mostra('motivoPerda', v === 'Perdido');
+    mostra('docsPedidos', v === 'Aguardando cliente'); mostra('fechadoEm', fim); mostra('motivoPerda', v === 'Perdido');
+    const reu = v === 'Reunião agendada'; ['reuniaoData', 'reuniaoHora', 'reuniaoLocal'].forEach(n => mostra(n, reu));
+    const dsc = f.querySelector('.ldDesc'); if(dsc){ dsc.textContent = LEAD_DESC[v] ? 'ℹ️ ' + LEAD_DESC[v] : ''; dsc.style.display = LEAD_DESC[v] ? '' : 'none'; }
+    if(reu && f.elements.reuniaoData) f.elements.reuniaoData.required = true; else if(f.elements.reuniaoData) f.elements.reuniaoData.required = false;
     if(lblFe) lblFe.textContent = v === 'Perdido' ? 'Data do encerramento' : 'Data do fechamento do contrato';
     if(fim && fe && !fe.value) fe.value = today();
-    ['proximoContato', 'lembrete', 'msgContato'].forEach(n => mostra(n, !fim)); mostra('lembGcal', !fim && f.elements.lembrete?.checked);
-    const g = box('proximoContato')?.closest('details'); if(g) g.style.display = fim ? 'none' : '';
+    const semProx = fim || v === 'Reunião agendada';   // reunião marcada: o próximo passo é a reunião (fica na Agenda)
+    ['proximoContato', 'lembrete', 'msgContato'].forEach(n => mostra(n, !semProx)); mostra('lembGcal', !semProx && f.elements.lembrete?.checked);
+    const g = box('proximoContato')?.closest('details'); if(g) g.style.display = semProx ? 'none' : '';
     auto(); };
   f.querySelectorAll('[name=status]').forEach(r => r.addEventListener('change', atualiza)); f.elements.lembrete?.addEventListener('change', atualiza);
   if(docs) docs.addEventListener('input', auto); if(f.elements.area) f.elements.area.addEventListener('change', auto);
@@ -771,7 +781,7 @@ function botaoContinuar(f, id){
 }
 function formLead(l = {}){
   const isNew = !l.id;
-  openForm({ title: isNew ? 'Novo lead' : 'Editar lead', data:{status:'Novo', lembrete:true, regConv:true, ...l, msgContato:l.msgContato || '', lembGcal:gcalCaixaIni(l.prazoId && byId('prazos', l.prazoId))},
+  openForm({ title: isNew ? 'Novo lead' : 'Editar lead', data:{status:leadEtapa1(), lembrete:true, regConv:true, ...l, msgContato:l.msgContato || '', lembGcal:gcalCaixaIni(l.prazoId && byId('prazos', l.prazoId))},
     fields: [
       {type:'grupo', label:'👤 Dados do lead'},
       {k:'nome', label:'Nome', req:true},
@@ -808,8 +818,9 @@ function formLead(l = {}){
       const cont = !!mForm._leadCont; mForm._leadCont = false;
       const colada = (mForm.querySelector('[name=ldConversa]')?.value || '').trim();
       const {regConv, convCanal, convIniciou, lembGcal, ...dados} = out;
-      if(!dados.status) dados.status = l.status || 'Novo';
+      if(!dados.status) dados.status = l.status || leadEtapa1();
       const fim = LEAD_FIM.includes(dados.status);
+      if(dados.status === 'Reunião agendada') dados.proximoContato = '';   // a reunião é o próximo passo
       if(!fim) dados.fechadoEm = ''; else if(!dados.fechadoEm) dados.fechadoEm = today();
       if(dados.status !== 'Perdido') dados.motivoPerda = '';
       if(!/indica/i.test(dados.origem || '')) dados.indicadoPor = dados.origem ? '' : dados.indicadoPor;
@@ -818,7 +829,7 @@ function formLead(l = {}){
       const relato = [(dados.descricao || '').trim(), (dados.orientacao || '').trim() && '➡️ Orientação: ' + dados.orientacao.trim()].filter(Boolean).join('\n\n');
       if(isNew && regConv && (relato || colada))
         upsert('conversas', {leadId:r.id, pessoaId:r.pessoaId || '', dataHora:dados.primeiroContato || nowLocal(), canal:convCanal || 'WhatsApp', iniciadoPor:convIniciou || 'cliente', categoria:OPT.catAtend.includes('Consulta') ? 'Consulta' : '', assunto:'Contato inicial', relato:relato || '(conversa colada abaixo)', ...(colada ? {conversa:colada} : {})});
-      sincronizarLembreteLead(byId('leads', r.id), !!lembGcal); save();
+      sincronizarLembreteLead(byId('leads', r.id), !!lembGcal); leadReuniaoSync(byId('leads', r.id)); save();
       const lemb = dados.proximoContato && dados.lembrete !== false && !fim;
       const gDir = typeof gcalDireto === 'function' && gcalDireto(), pzL = lemb && byId('prazos', byId('leads', r.id)?.prazoId);
       const vaiG = gDir && pzL && !pzL.gcalNao && !pzL.concluido && (pzL.gcalId || pzL.gcalPedido);
@@ -877,46 +888,127 @@ const tarefaDeLead = p => { const l = p && p.leadId && !p.processoId && byId('le
 const leadContatoPend = p => !!p && !p.concluido && tarefaDeLead(p) && leadAberto(byId('leads', p.leadId));
 // “✔ concluir” a tarefa do lead: nada é marcado antes de Salvar (Cancelar/fechar = a tarefa continua pendente)
 // ordem: contato feito → andamento (etapa) → próximo contato; “Salvar e continuar →” leva à Google Agenda
-function formLeadContato(pid, jaConcluida){
+function formLeadContato(pid, jaConcluida, op = {}){
   const pz = byId('prazos', pid), l = pz && pz.leadId && byId('leads', pz.leadId);
   if(!l || !leadAberto(l) || (pz.concluido && !jaConcluida)) return false;
-  const tent = (Number(l.semResposta) || 0) + 1, nConv = db.conversas.filter(c => c.leadId === l.id).length, stAntes = l.status || 'Novo';
-  openForm({title:'✔ Concluir contato com o lead', data:{quando:nowLocal(), canal:'WhatsApp', enviada:pz.obs || l.msgContato || '', status:stAntes, docsPedidos:l.docsPedidos || '', lembrete:l.lembrete !== false, lembGcal:false, proximoContato:'', msgContato:''},
+  if(pz.leadVer && !op.respondeu && !pz.concluido) return formLeadVer(pid);   // “👀 Ver se respondeu”: primeiro pergunta se o lead respondeu
+  const nConv = db.conversas.filter(c => c.leadId === l.id).length, stAntes = l.status || leadEtapa1(), reuniao = pz.tipo === 'Reunião', fu = leadFUCfg();
+  const stIni = op.respondeu && stAntes === 'Follow-up' && l.etapaAntesFU && OPT.statusLead.includes(l.etapaAntesFU) ? l.etapaAntesFU : stAntes;   // respondeu: volta à etapa de antes do Follow-up
+  const verPadrao = addDays(today(), fu.dias[0]), comoPergunta = !op.respondeu && !reuniao;
+  openForm({title:op.respondeu ? '💬 O lead respondeu — registrar a conversa' : reuniao ? '✔ Concluir a reunião com o lead' : '✔ Concluir contato com o lead',
+    data:{como:'conversa', quando:nowLocal(), canal:reuniao ? '' : 'WhatsApp', enviada:op.respondeu || reuniao ? '' : pz.obs || l.msgContato || '', status:stIni, docsPedidos:l.docsPedidos || '', reuniaoData:'', reuniaoHora:'', reuniaoLocal:l.reuniaoLocal || '',
+      motivoPerda:l.motivoPerda || '', lembrete:l.lembrete !== false, lembGcal:false, proximoContato:'', msgContato:'', verEm:verPadrao},
     fields:[{type:'html', html:`<div class="small muted" style="margin:-4px 0 8px">🎯 <b>${esc(l.nome)}</b>${l.area ? ' · ' + esc(l.area) : ''}${l.assunto ? ' · ' + esc(l.assunto) : ''} · etapa atual: <b>${esc(stAntes)}</b> · ${nConv} contato(s) no histórico${l.semResposta ? ` · <span style="color:var(--bad)">🔁 ${l.semResposta}ª tentativa sem resposta</span>` : ''}</div>`},
-      {type:'grupo', label:'💬 Contato feito'},
+      ...(comoPergunta ? [{k:'como', label:'Como foi?', type:'radio', chips:true, full:true, options:[{v:'conversa', t:'✅ Conversamos'}, {v:'msg', t:'📤 Mandei mensagem, aguardando resposta'}]}] : []),
+      {type:'grupo', label:reuniao ? '🤝 Reunião' : '💬 Contato feito'},
       {k:'quando', label:'Data e hora', type:'datetime-local'},
-      {k:'canal', label:'Canal', type:'select', options:() => OPT.canal, empty:false},
-      {k:'enviada', label:'Mensagem enviada (já vem a do lembrete — ajuste se mudou)', type:'textarea', rows:3, full:true},
-      {k:'resposta', label:'Resposta do lead / como foi', type:'textarea', rows:2, full:true},
-      {k:'semResp', label:`O lead não respondeu (${tent}ª tentativa sem resposta — passa para Follow-up)`, type:'check', full:true},
-      {type:'grupo', label:'📈 Andamento do lead'},
+      {k:'canal', label:'Canal', type:'select', options:() => OPT.canal, ...(reuniao ? {} : {empty:false})},
+      ...(reuniao ? [] : [{k:'enviada', label:op.respondeu ? 'Mensagem enviada (opcional)' : 'Mensagem enviada (já vem a do lembrete — ajuste se mudou)', type:'textarea', rows:3, full:true}]),
+      {k:'resposta', label:reuniao ? 'Como foi a reunião / o que ficou combinado' : op.respondeu ? 'O que o lead respondeu / como foi' : 'Resposta do lead / como foi', type:'textarea', rows:2, full:true},
+      ...(comoPergunta ? [{k:'verEm', label:'👀 Ver se o lead respondeu em', type:'date'},
+        {type:'html', html:'<div class="small muted lcMsgDica">A tarefa fica concluída agora. Na data acima aparece “👀 Ver se respondeu” em Contatos a fazer: se o lead responder antes, é só registrar a conversa no lead — a verificação some sozinha.</div>'}] : []),
+      {type:'grupo', label:'📈 Andamento do lead', id:'lcAnd'},
       ...leadCamposAndamento(l),
       ...leadCamposProx(), {type:'grupo', fim:true}],
     after: f => {
-      const lg = leadFormLigar(f, l), sr = f.elements.semResp, rb = f.elements.resposta.closest('.fld');
-      let stVolta = stAntes;
-      sr.addEventListener('change', () => { rb.style.display = sr.checked ? 'none' : '';
-        const marca = v => { const r = f.querySelector(`[name=status][value="${CSS.escape(v)}"]`); if(r){ r.checked = true; lg.atualiza(); } };
-        if(sr.checked){ stVolta = lg.st(); if(OPT.statusLead.includes('Follow-up')) marca('Follow-up'); } else marca(stVolta); });
+      const lg = leadFormLigar(f, l), box = n => f.elements[n]?.closest('.fld');
+      const aplica = () => { const msg = comoPergunta && (f.querySelector('[name=como]:checked')?.value === 'msg');
+        [box('resposta')].forEach(b => { if(b) b.style.display = msg ? 'none' : ''; });
+        [box('verEm'), f.querySelector('.lcMsgDica')?.closest('.fld') || f.querySelector('.lcMsgDica')].forEach(b => { if(b) b.style.display = msg ? '' : 'none'; });
+        f.querySelectorAll('details.fgrupo').forEach(d => { if(d.querySelector('[name=status]') || d.querySelector('[name=proximoContato]')){ if(msg) d.style.display = 'none'; else if(d.querySelector('[name=status]')) d.style.display = ''; } });
+        if(!msg) lg.atualiza(); };
+      f.querySelectorAll('[name=como],[name=status]').forEach(r => r.addEventListener('change', aplica)); aplica();
       f.querySelector('.mfoot').insertAdjacentHTML('afterbegin', `<span class="small muted" style="max-width:240px">${jaConcluida ? 'A tarefa já foi marcada como realizada.' : 'A tarefa só é concluída ao salvar. Cancelar = continua pendente.'}</span>`);
       botaoContinuar(f, 'lcCont');
     },
     onSave: out => {
       const cont = !!mForm._leadCont; mForm._leadCont = false;
-      const st = out.status || stAntes, fim = LEAD_FIM.includes(st), enviada = (out.enviada || '').trim(), resp = (out.resposta || '').trim();
-      const relato = out.semResp ? ['📵 Sem resposta.', enviada && 'Mensagem enviada: ' + enviada].filter(Boolean).join('\n\n') : [enviada && 'Mensagem enviada: ' + enviada, resp && 'Resposta: ' + resp].filter(Boolean).join('\n\n');
-      if(relato) upsert('conversas', {leadId:l.id, pessoaId:l.pessoaId || '', dataHora:out.quando || nowLocal(), canal:out.canal || 'WhatsApp', iniciadoPor:'escritorio', assunto:out.semResp ? `Tentativa de contato (${tent}ª sem resposta)` : 'Contato com o lead', relato});
-      if(!pz.concluido) upsert('prazos', {id:pz.id, situacao:'Realizado', concluido:true, concluidoEm:today()});
-      const dados = {id:l.id, status:st, docsPedidos:(out.docsPedidos || '').trim(), semResposta:out.semResp ? tent : 0};
+      const enviada = (out.enviada || '').trim(), resp = (out.resposta || '').trim(), conc = () => { if(!pz.concluido) upsert('prazos', {id:pz.id, situacao:'Realizado', concluido:true, concluidoEm:today()}); };
+      if(comoPergunta && out.como === 'msg'){   // mensagem enviada, sem resposta ainda: conclui e agenda a verificação
+        const ver = out.verEm || verPadrao;
+        upsert('conversas', {leadId:l.id, pessoaId:l.pessoaId || '', dataHora:out.quando || nowLocal(), canal:out.canal || 'WhatsApp', iniciadoPor:'escritorio', assunto:'Mensagem enviada — aguardando resposta', relato:enviada ? 'Mensagem enviada: ' + enviada : '📤 Mensagem enviada (aguardando resposta).', leadForm:true});
+        conc(); upsert('leads', {id:l.id, proximoContato:ver, contatoTipo:'ver', msgContato:'', lembrete:true, ...(l.prazoId === pz.id ? {prazoId:''} : {})});
+        sincronizarLembreteLead(byId('leads', l.id)); save(); render(); toast(`📤 Registrado — “👀 ver se respondeu” em ${fmtD(ver)} (${rel(ver)})`); return; }
+      const st = out.status || stAntes, fim = LEAD_FIM.includes(st);
+      const relato = [enviada && 'Mensagem enviada: ' + enviada, resp && (reuniao ? '' : op.respondeu ? 'Resposta do lead: ' : 'Resposta: ') + resp].filter(Boolean).join('\n\n');
+      if(relato) upsert('conversas', {leadId:l.id, pessoaId:l.pessoaId || '', dataHora:out.quando || nowLocal(), canal:out.canal || (reuniao ? '' : 'WhatsApp'), iniciadoPor:op.respondeu ? 'cliente' : 'escritorio', assunto:reuniao ? 'Reunião com o lead' : op.respondeu ? 'O lead respondeu' : 'Contato com o lead', relato, leadForm:true});
+      conc();
+      const dados = {id:l.id, status:st, docsPedidos:(out.docsPedidos || '').trim(), semResposta:0, contatoTipo:'', ...(st !== 'Follow-up' ? {etapaAntesFU:''} : {})};
       if(fim){ dados.fechadoEm = out.fechadoEm || today(); dados.motivoPerda = st === 'Perdido' ? (out.motivoPerda || '') : ''; dados.proximoContato = ''; }
-      else { dados.proximoContato = out.proximoContato || ''; dados.lembrete = out.lembrete !== false; dados.msgContato = out.msgContato || ''; dados.fechadoEm = ''; dados.motivoPerda = '';
-        if(l.prazoId === pz.id) dados.prazoId = ''; }   // o próximo contato é sempre uma tarefa nova (a cumprida fica no histórico)
+      else if(st === 'Reunião agendada'){ Object.assign(dados, {proximoContato:'', fechadoEm:'', motivoPerda:'', ...(out.reuniaoData ? {reuniaoData:out.reuniaoData, reuniaoHora:out.reuniaoHora || '', reuniaoLocal:out.reuniaoLocal || ''} : {})}); }
+      else { dados.proximoContato = out.proximoContato || ''; dados.lembrete = out.lembrete !== false; dados.msgContato = out.msgContato || ''; dados.fechadoEm = ''; dados.motivoPerda = ''; }
+      if(l.prazoId === pz.id) dados.prazoId = '';   // o próximo contato é sempre uma tarefa nova (a cumprida fica no histórico)
       upsert('leads', dados);
-      sincronizarLembreteLead(byId('leads', l.id), fim ? undefined : !!out.lembGcal); save(); render();
-      toast(!fim && dados.proximoContato && dados.lembrete ? `✔ Contato concluído — próximo contato em ${fmtD(dados.proximoContato)} na agenda` : '✔ Contato concluído');
+      sincronizarLembreteLead(byId('leads', l.id), fim ? undefined : !!out.lembGcal); leadReuniaoSync(byId('leads', l.id)); save(); render();
+      toast(st === 'Reunião agendada' && dados.reuniaoData ? `✔ Registrado — reunião em ${fmtD(dados.reuniaoData)} na Agenda` : !fim && dados.proximoContato && dados.lembrete ? `✔ Contato concluído — próximo contato em ${fmtD(dados.proximoContato)} na agenda` : '✔ Contato concluído');
       if(st === 'Fechado' && !l.pessoaId) setTimeout(() => convertLead(l.id), 150);
       else if(cont && !fim) setTimeout(() => leadPassos(l.id), 150); } });
   return true;
+}
+// follow-up: intervalos (dias) entre as verificações e o nº de tentativas sem resposta antes de sugerir “Perdido” (Configurações do lead › planilha/follow-up)
+function leadFUCfg(){ const c = db.meta.leadFU || {}, d = (Array.isArray(c.dias) && c.dias.length ? c.dias : [2, 5, 10]).map(n => Math.max(1, parseInt(n, 10) || 2));
+  return {dias:d, max:Math.max(1, parseInt(c.max, 10) || 3)}; }
+// “👀 Ver se Fulano respondeu”: Respondeu → registra a conversa · Não respondeu → Follow-up, tentativa contada, mensagem de retomada e nova verificação
+function formLeadVer(pid, resp){
+  const pz = byId('prazos', pid), l = pz && byId('leads', pz.leadId); if(!l || pz.concluido || !leadAberto(l)) return false;
+  if(resp === 'sim') return formLeadContato(pid, false, {respondeu:true});
+  const fu = leadFUCfg(), tent = (Number(l.semResposta) || 0) + 1, limite = tent >= fu.max, prox = addDays(today(), fu.dias[Math.min(tent, fu.dias.length - 1)]);
+  const ult = db.conversas.filter(c => c.leadId === l.id).sort(byDateDesc('dataHora'))[0];
+  openForm({title:`👀 ${l.nome} respondeu?`, data:{resp:resp === 'nao' ? 'nao' : '', acao:limite ? 'perder' : 'tentar', msg:msgLeadPadrao({...l, status:'Follow-up'}), prox},
+    fields:[{type:'html', html:`<div class="small muted" style="margin:-4px 0 8px">🎯 <b>${esc(l.nome)}</b>${l.telefone ? ' · ' + esc(l.telefone) : ''} · etapa <b>${esc(l.status)}</b>${ult ? ` · último registro em ${fmtD(String(ult.dataHora).slice(0, 10))}: ${esc(String(ult.relato || ult.assunto || '').slice(0, 140))}` : ''}</div>`},
+      {k:'resp', label:'O lead respondeu?', type:'radio', chips:true, full:true, options:[{v:'sim', t:'💬 Respondeu'}, {v:'nao', t:'📵 Não respondeu'}]},
+      ...(limite ? [{type:'html', html:`<div class="small lvLim" style="color:var(--bad)">Esta é a ${tent}ª tentativa sem resposta.</div>`},
+        {k:'acao', label:'O que fazer?', type:'radio', full:true, options:[{v:'perder', t:'✖ Mover para Perdido (motivo: Sem resposta)'}, {v:'tentar', t:'🔁 Tentar mais uma vez'}]}] : []),
+      {k:'msg', label:`Mensagem de retomada (${tent}ª tentativa) — envie agora`, type:'textarea', rows:3, full:true},
+      {type:'html', html:l.telefone ? '<div class="lvWaBox"><a class="btn lvWa" target="_blank" rel="noopener" style="border-color:#25d366;color:#128c3e">🟢 Abrir o WhatsApp com a mensagem</a></div>' : '<div class="small muted lvWaBox">Lead sem telefone cadastrado.</div>'},
+      {k:'prox', label:'👀 Ver de novo se respondeu em', type:'date'}],
+    after: f => {
+      const box = n => f.elements[n] instanceof RadioNodeList ? f.elements[n][0]?.closest('.fld') : f.elements[n]?.closest('.fld'), wa = f.querySelector('.lvWa');
+      const val = n => f.querySelector(`[name=${n}]:checked`)?.value || '';
+      const aplica = () => { const nao = val('resp') === 'nao', perde = limite && val('acao') === 'perder';
+        if(val('resp') === 'sim'){ setTimeout(() => formLeadContato(pid, false, {respondeu:true}), 0); return; }
+        [box('acao'), f.querySelector('.lvLim')].forEach(b => { if(b) (b.closest('.fld') || b).style.display = nao ? '' : 'none'; });
+        [box('msg'), box('prox'), f.querySelector('.lvWaBox')].forEach(b => { if(b) (b.closest('.fld') || b).style.display = nao && !perde ? '' : 'none'; }); };
+      const link = () => { if(wa) wa.href = waLink(l.telefone, f.elements.msg.value); };
+      f.querySelectorAll('[name=resp],[name=acao]').forEach(r => r.addEventListener('change', aplica)); f.elements.msg.addEventListener('input', link); link(); aplica();
+    },
+    onSave: out => {
+      if(out.resp !== 'nao'){ toast('Escolha se o lead respondeu'); return false; }
+      const perde = limite && out.acao === 'perder', msg = (out.msg || '').trim();
+      upsert('conversas', {leadId:l.id, pessoaId:l.pessoaId || '', dataHora:nowLocal(), canal:'WhatsApp', iniciadoPor:'escritorio', assunto:`Tentativa de contato (${tent}ª sem resposta)`, relato:perde || !msg ? '📵 Sem resposta.' : '📵 Sem resposta. Mensagem de retomada: ' + msg, leadForm:true, leadSemResp:true});
+      upsert('prazos', {id:pz.id, situacao:'Realizado', concluido:true, concluidoEm:today()});
+      const base = {id:l.id, semResposta:tent, ...(l.prazoId === pz.id ? {prazoId:''} : {})};
+      if(perde){ if(!OPT.motivoPerda.includes('Sem resposta')) addOpcao('motivoPerda', 'Sem resposta');
+        upsert('leads', {...base, status:'Perdido', motivoPerda:'Sem resposta', fechadoEm:today(), proximoContato:'', contatoTipo:''}); }
+      else upsert('leads', {...base, status:'Follow-up', etapaAntesFU:l.status !== 'Follow-up' ? l.status : (l.etapaAntesFU || ''), proximoContato:out.prox || prox, contatoTipo:'ver', msgContato:'', lembrete:true});
+      sincronizarLembreteLead(byId('leads', l.id)); save();
+      toast(perde ? '✖ Lead movido para Perdido (sem resposta)' : `🔁 ${tent}ª tentativa registrada — nova verificação em ${fmtD(out.prox || prox)}`); }
+  });
+  return true;
+}
+// mudar a etapa pelo funil (arrastar / ◀ ▶) para “Reunião agendada” (data e hora) ou “Perdido” (motivo)
+function formLeadEtapaRapida(l, st){
+  const reu = st === 'Reunião agendada';
+  openForm({title:`${LEAD_IC[st] || ''} ${l.nome} → ${st}`, data:{reuniaoData:l.reuniaoData && l.reuniaoData >= today() ? l.reuniaoData : '', reuniaoHora:l.reuniaoHora || '', reuniaoLocal:l.reuniaoLocal || '', motivoPerda:l.motivoPerda || '', fechadoEm:today()},
+    fields:[{type:'html', html:`<div class="small" style="margin:-4px 0 8px;padding:6px 10px;border-radius:8px;background:var(--priSoft)">ℹ️ ${esc(LEAD_DESC[st] || '')}</div>`},
+      ...(reu ? [{k:'reuniaoData', label:'🤝 Data da reunião', type:'date', req:true}, {k:'reuniaoHora', label:'Horário', type:'time'}, {k:'reuniaoLocal', label:'Local / link da reunião', full:true, ph:'ex.: escritório, Google Meet, WhatsApp vídeo'}]
+        : [{k:'motivoPerda', label:'Motivo da perda', type:'select', options:() => [...OPT.motivoPerda, ...(l.motivoPerda && !OPT.motivoPerda.includes(l.motivoPerda) ? [l.motivoPerda] : [])], lista:'motivoPerda'}, {k:'fechadoEm', label:'Data do encerramento', type:'date'}])],
+    onSave: out => {
+      if(reu) upsert('leads', {id:l.id, status:st, reuniaoData:out.reuniaoData, reuniaoHora:out.reuniaoHora || '', reuniaoLocal:out.reuniaoLocal || '', proximoContato:'', fechadoEm:'', motivoPerda:'', etapaAntesFU:''});
+      else upsert('leads', {id:l.id, status:st, motivoPerda:out.motivoPerda || '', fechadoEm:out.fechadoEm || today(), proximoContato:''});
+      sincronizarLembreteLead(byId('leads', l.id)); leadReuniaoSync(byId('leads', l.id)); save();
+      toast(reu ? `🤝 Reunião em ${fmtD(out.reuniaoData)} na Agenda` : '✖ Lead marcado como perdido'); } });
+}
+// lead em “Reunião agendada”: a reunião vira compromisso na Agenda (tipo Reunião, ligado ao lead; vai à Google Agenda como os demais)
+function leadReuniaoSync(l){
+  if(!l || l.status !== 'Reunião agendada' || !l.reuniaoData) return;
+  let pz = l.reuniaoId && byId('prazos', l.reuniaoId);
+  if(pz && pz.concluido){ if(pz.data === l.reuniaoData) return; pz = null; }   // reunião já feita: só cria outra se a data mudou
+  const rec = {titulo:`🤝 Reunião com o lead: ${l.nome}`, tipo:'Reunião', contatoCom:'', data:l.reuniaoData, dataFim:l.reuniaoData, hora:l.reuniaoHora || '', diaInteiro:!l.reuniaoHora, local:l.reuniaoLocal || '', leadId:l.id, pessoaId:l.pessoaId || '', situacao:'Pendente', concluido:false};
+  rec.coluna = colunaAuto(rec);
+  if(typeof GCAL_AUTO !== 'undefined' && GCAL_AUTO && !(pz && (pz.gcalId || pz.gcalNao))) rec.gcalPedido = true;
+  if(pz) upsert('prazos', {...rec, id:pz.id}); else { const n = upsert('prazos', rec); db.leads.find(x => x.id === l.id).reuniaoId = n.id; }
+  save(); if(typeof gcalAgendar === 'function') gcalAgendar(1500, true);
 }
 // editar a tarefa do lead: só o que faz sentido antes de virar cliente (data, hora, mensagem). Depois de convertido: formulário completo
 function formTarefaLead(p){
