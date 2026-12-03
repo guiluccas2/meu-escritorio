@@ -59,7 +59,7 @@ const p=await abrir({viewport:{width:1280,height:900}});
 const tit=()=>p.evaluate(()=>document.getElementById('modal').classList.contains('hidden')?'':document.getElementById('mTitle').textContent);
 // lead que já estava no sistema (cadastrado à mão)
 await p.evaluate(()=>{const l=upsert('leads',{nome:'Carlos Já Cadastrado',telefone:'(14) 99777-1111',status:'Aguardando cliente',origem:'Instagram'});window._carlos=l.id;});
-ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 15');
+ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 16');
 // 1) criar a planilha nova: colunas combinadas; já recebe os leads do sistema
 const pl=await p.evaluate(async()=>{const r=await lpCriar();return {id:r.id,cfg:lpCfg().id};});
 const C=cab(pl.id);ok(C.join('|')==='Data|Nome|Telefone / WhatsApp|Cidade / UF|Origem|Área|Motivo da procura|Observações|Etapa|Último contato|Próximo contato|Motivo da perda|No sistema|ID (não mexer)','colunas da planilha nova: '+C.join('|'));
@@ -74,8 +74,8 @@ addLinha(pl.id,{'Data':'01/12/2026','Nome':'Ana Pereira','Telefone / WhatsApp':'
 addLinha(pl.id,{'Nome':'Carlos (repetido)','Telefone / WhatsApp':'+55 14 99777-1111','Cidade / UF':'Jaú/SP','Origem':'Indicação'});
 addLinha(pl.id,{'Nome':'Bruno Novo','Telefone / WhatsApp':'11 97777-3333','Origem':'TikTok','Área':'Área Inexistente'});
 const r1=await p.evaluate(()=>lpBuscar('manual'));ok(r1.novos===2&&r1.ligados===1&&!r1.erro,'busca: 2 novos + 1 ligado sem duplicar '+JSON.stringify(r1));
-const ana=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Ana Pereira'),pz=byId('prazos',l.prazoId);return {st:l.status,or:l.origem,ar:l.area,as:l.assunto,ds:l.descricao,pc:l.primeiroContato.slice(0,10),pz:pz&&{t:pz.titulo,d:pz.data,c:contatoDe(pz)},id:l.id};});
-ok(ana.st==='Em atendimento'&&ana.or==='Google'&&ana.ar==='Previdenciário'&&ana.as==='Aposentadoria negada'&&ana.ds==='Já tem o CNIS'&&ana.pc==='2026-12-01','lead criado da linha '+JSON.stringify(ana));
+const ana=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Ana Pereira'),pz=byId('prazos',l.prazoId);return {st:l.status,or:l.origem,ar:l.area,cat:l.assuntoCat,as:l.assunto,ds:l.descricao,pc:l.primeiroContato.slice(0,10),pz:pz&&{t:pz.titulo,d:pz.data,c:contatoDe(pz)},id:l.id};});
+ok(ana.st==='Em atendimento'&&ana.or==='Google'&&ana.ar==='Previdenciário'&&ana.cat==='Aposentadoria negada'&&ana.as==='Já tem o CNIS'&&!ana.ds&&ana.pc==='2026-12-01','lead criado da linha '+JSON.stringify(ana));
 ok(ana.pz&&ana.pz.t==='📞 Primeiro contato com Ana Pereira'&&ana.pz.d===hoje&&ana.pz.c==='Lead','tarefa “Primeiro contato” para hoje (em Contatos a fazer)');
 const car=await p.evaluate(id=>({n:db.leads.filter(x=>/Carlos/.test(x.nome)).length,cid:byId('leads',id).cidade,st:byId('leads',id).status}),await p.evaluate(()=>_carlos));
 ok(car.n===1&&car.cid==='Jaú/SP'&&car.st==='Aguardando cliente','Carlos não duplicou; cidade vazia completada; etapa mantida');
@@ -161,75 +161,77 @@ ok(await p.evaluate(()=>lpCorPropria()&&!document.getElementById('lpCores')),'pa
 await p.evaluate(()=>A.leadPlan());await p.waitForTimeout(200);ok(await p.evaluate(()=>mForm.elements.corPropria.checked&&!document.getElementById('lpCores')),'caixinha “Manter as cores…” vem marcada e sem o botão “Refazer cores”');
 await p.evaluate(()=>{mForm.elements.corPropria.checked=false;});await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(300);
 ok(await p.evaluate(()=>lpCfg().corSistema===true&&!lpCorPropria()),'desmarcar = o sistema cuida das cores');
-await p.evaluate(()=>{upsert('leads',{nome:'Assunto Novo',status:'Em atendimento',assunto:'Usucapião'});});await p.evaluate(()=>lpSync(true));
-ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].abas[0].regras||[]).some(r=>r.col===7&&r.t==='Usucapião'),'motivo da procura novo entrou na lista e ganhou cor');
-// 8d) planilha montada pelo usuário (print de dez/2026): Telefone, Cidade/UF, Assunto, sem Área, ID oculta no fim, cores e listas próprias
+await p.evaluate(()=>{addOpcao('assuntoLead','Usucapião');upsert('leads',{nome:'Assunto Novo',status:'Em atendimento',assuntoCat:'Usucapião'});});await p.evaluate(()=>lpSync(true));
+ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].abas[0].regras||[]).some(r=>r.col===7&&r.t==='Usucapião'),'assunto novo (lista do app) entrou na lista da planilha e ganhou cor');
+// 8d) planilha montada pelo usuário (prints de dez/2026): Telefone, Cidade/UF, Assunto (lista que REJEITA valor fora dela), Observações, sem Área, ID oculta no fim
+//     Assunto ↔ l.assuntoCat (lista “Assuntos dos leads”) · Observações ↔ l.assunto (resumo em poucas palavras) · o relato (descricao) não vai para a planilha
 {const minha=new Ss('Leads (minha)');const sm=minha.abas[0];
  sm.d=[['Data','Nome','Telefone','Cidade/UF','Origem','Assunto','Observações','Etapa','Último contato','Próximo contato','Motivo da perda','No sistema','ID (não mexer)']];
- sm.regras=[{t:'Site',bg:'#00ff00'},{t:'Aposentadoria',bg:'#eeeeee'}];sm.val={5:{lista:['Google','Site','Instagram','Indicação','Facebook']},6:{lista:['Aposentadoria','BPC/LOAS']}};const antes=JSON.stringify([sm.regras,sm.val]);
+ const ASS=['Aposentadoria','Assédio moral','Auxílio-acidente','BPC/LOAS','Cálculo rescisório','Empréstimo CLT','Diferença salarial','Insalubridade','Outros assuntos','Reconhecimento de vínculo','Rescisão indireta','Verbas rescisórias'];
+ ok(await p.evaluate(A=>JSON.stringify(OPT.assuntoLead.slice(0,12))===JSON.stringify(A),ASS),'lista “Assuntos dos leads” com as 12 opções da planilha');
+ sm.regras=[{t:'Site',bg:'#00ff00'},{t:'Aposentadoria',bg:'#eeeeee'}];sm.val={5:{lista:['Google','Site','Instagram','Indicação','Facebook']},6:{lista:ASS.slice(),inv:false}};const cores=()=>JSON.stringify(sm.regras);const antes=cores();
  await p.evaluate(()=>{setLpCfg({corSistema:false});closeModal();A.leadPlan();});await p.waitForTimeout(200);
  await p.evaluate(()=>mForm.querySelectorAll('details').forEach(d=>d.open=true));await p.fill('[name=url]','https://docs.google.com/spreadsheets/d/'+minha.id+'/edit#gid=0');
  ok(await p.evaluate(()=>mForm.elements.corPropria.checked),'trocar a planilha: “manter as minhas cores” marcado');
  await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(1500);await p.evaluate(()=>lpSync(true));
- const nL=await p.evaluate(()=>db.leads.length);let M=linhas(minha.id);
+ const nL=await p.evaluate(()=>db.leads.length);let M=linhas(minha.id);const L_=n=>linhas(minha.id).find(x=>x.Nome===n);
  ok(await p.evaluate(id=>lpCfg().id===id,minha.id)&&M.length===nL&&M.every(x=>x['ID (não mexer)']&&/^✔ /.test(x['No sistema'])),`planilha do usuário recebeu todos os leads do app (${M.length}/${nL})`);
- const ana2=M.find(x=>x.Nome==='Ana Pereira');ok(ana2&&ana2.Assunto==='Aposentadoria negada'&&ana2['Cidade/UF']==='Bauru/SP','“Assunto” e “Cidade/UF” preenchidos '+JSON.stringify(ana2));
- ok(M.find(x=>x.Nome==='Carlos Já Cadastrado')?.Etapa==='Perdido','etapa vai para a coluna Etapa');
+ ok(!await p.evaluate(()=>lpEst().syncErro),'lista que rejeita valor não trava a atualização');
+ const ana2=L_('Ana Pereira');ok(ana2&&ana2.Assunto==='Aposentadoria'&&ana2['Observações']==='Já tem o CNIS'&&ana2['Cidade/UF']==='Bauru/SP','Ana: Assunto da lista (“Aposentadoria negada” → Aposentadoria) e Observações = resumo '+JSON.stringify(ana2));
+ ok(L_('Eva Antiga')['Observações']==='Revisão da vida toda'&&!M.some(x=>x['Observações']==='Primeira conversa ok'),'Observações = resumo em poucas palavras; o relato do atendimento não vai para a planilha');
+ ok(L_('Carlos Já Cadastrado')?.Etapa==='Perdido','etapa vai para a coluna Etapa');
+ // planilha → sistema
  addLinha(minha.id,{'Data':'02/12/2026','Nome':'Joana Da Minha','Telefone':'14 96666-4444','Cidade/UF':'Bauru/SP','Origem':'Site','Assunto':'BPC/LOAS','Observações':'mãe idosa'});
  const r3=await p.evaluate(()=>lpBuscar('manual'));ok(r3.novos===1&&!r3.erro,'linha nova na planilha do usuário vira lead '+JSON.stringify(r3));
- const jo=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Joana Da Minha');return {as:l.assunto,cid:l.cidade,or:l.origem,tel:l.telefone,ds:l.descricao};});
- ok(jo.as==='BPC/LOAS'&&jo.cid==='Bauru/SP'&&jo.or==='Site'&&jo.tel==='14 96666-4444'&&jo.ds==='mãe idosa','campos lidos pelos títulos do usuário '+JSON.stringify(jo));
- M=linhas(minha.id);ok(M.filter(x=>x.Nome==='Joana Da Minha').length===1&&M.find(x=>x.Nome==='Joana Da Minha')['ID (não mexer)'],'linha da Joana ligada (sem duplicar)');
- await p.evaluate(()=>{upsert('leads',{nome:'Outro Tema',status:'Em atendimento',assunto:'Usucapião extrajudicial',origem:'WhatsApp'});});await p.evaluate(()=>lpSync(true));await p.evaluate(()=>lpBuscar('manual'));
- ok(JSON.stringify([sm.regras,sm.val])===antes,'cores e listas do usuário intactas depois de buscar e atualizar');
- ok(linhas(minha.id).find(x=>x.Nome==='Outro Tema')?.Assunto==='Usucapião extrajudicial','lead do app com assunto fora da lista vai para a planilha');
- ok(await p.evaluate(()=>!lpEst().erro),'sem aviso de robô antigo');
- // caso do usuário (dez/2026): linhas já na planilha (ligadas pelo ID) com o Assunto vazio — robô 13 completa só as células vazias
- {const sh=minha.abas[0],C=cab(minha.id),iA=C.indexOf('Assunto'),iC=C.indexOf('Cidade/UF'),ln=n=>sh.d.findIndex(r=>r[1]===n);
-  const lAna=ln('Ana Pereira'),lCar=ln('Carlos Já Cadastrado');sh.d[lAna][iA]='';sh.d[lCar][iA]='';sh.d[lCar][iC]='Digitado pelo marketing';
-  // 1º com robô antigo (resposta sem “versao”): não completa e não guarda a assinatura (reenvia depois)
-  await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{if(c.leadsSync){const it=c.leadsSync.itens.map(x=>({...x,cad:{}}));const r=await window._lpo({leadsSync:{...c.leadsSync,itens:it}});delete r.versao;return r;}return window._lpo(c);};
-    upsert('leads',{id:db.leads.find(x=>x.nome==='Carlos Já Cadastrado').id,assunto:'Rescisão indireta'});db.meta.leadPlanEnv={};});
-  await p.evaluate(()=>lpSync(true));
-  ok(sh.d[lAna][iA]===''&&await p.evaluate(()=>/anterior à versão 15/.test(lpEst().syncErro||'')&&!Object.keys(db.meta.leadPlanEnv).length),'robô antigo: aviso e nada marcado como enviado');
-  await p.evaluate(()=>{lpRobo=window._lpo;});const rs=await p.evaluate(()=>lpSync(true));
-  ok(sh.d[lAna][iA]==='Aposentadoria negada'&&sh.d[lCar][iA]==='Rescisão indireta','robô 13 completou o Assunto vazio das linhas que já existiam ('+rs.enviados+' enviados)');
-  ok(sh.d[lCar][iC]==='Digitado pelo marketing','o que o marketing digitou não é apagado');
-  ok(await p.evaluate(()=>!lpEst().syncErro),'sem aviso depois de atualizar o robô');
-  const r4=await p.evaluate(()=>lpSync(true));ok(r4.enviados===0,'2ª atualização automática não reenvia nada');
-  // botão “🔄 Atualizar a planilha agora” reenvia todos e conta as células completadas
-  sh.d[lAna][iA]='';const r5=await p.evaluate(()=>lpSync(true,true));const nL2=await p.evaluate(()=>db.leads.length);
-  ok(r5.enviados===nL2&&r5.completadas===1&&sh.d[lAna][iA]==='Aposentadoria negada','botão “Atualizar agora” reenvia todos e completa ('+JSON.stringify(r5)+')');
-  // título da coluna não reconhecido → aviso
-  // lista do Assunto que REJEITA valor fora dela (caso do usuário: “erro no robô: … F27 violam … regras de validação”)
-  sm.val[6]={lista:['Aposentadoria','BPC/LOAS','Rescisão indireta','Outros assuntos'],inv:false};
-  await p.evaluate(()=>{upsert('leads',{nome:'Lia Vida Toda',status:'Em atendimento',assunto:'Revisão da vida toda'});upsert('leads',{nome:'Rui Loas',status:'Em atendimento',assunto:'quer o bpc/loas para a mãe'});
-    upsert('leads',{id:db.leads.find(x=>x.nome==='Joana Da Minha').id,status:'Proposta enviada'});});
-  const r6=await p.evaluate(()=>lpSync(true,true));M=linhas(minha.id);
-  ok(!await p.evaluate(()=>lpEst().syncErro)&&M.find(x=>x.Nome==='Joana Da Minha').Etapa==='Proposta enviada','lista que rejeita valor não trava mais a atualização (etapas atualizadas)');
-  ok(M.find(x=>x.Nome==='Rui Loas')?.Assunto==='BPC/LOAS'&&M.find(x=>x.Nome==='Ana Pereira').Assunto==='Aposentadoria negada','valor parecido vira a opção da lista (“quer o bpc/loas…” → BPC/LOAS); o que já estava fica');
-  ok(M.find(x=>x.Nome==='Lia Vida Toda')&&M.find(x=>x.Nome==='Lia Vida Toda').Assunto==='','fora da lista: linha criada com o Assunto em branco');
-  const av=await p.evaluate(()=>lpEst().syncAviso||'');ok(/Revisão da vida toda/.test(av)&&/Assunto/.test(av)&&/Lia Vida Toda/.test(av)&&!/Rui/.test(av),'aviso no app com o valor, a coluna e o lead: '+av);
-  await p.evaluate(()=>{closeModal();A.leadPlan();});await p.waitForTimeout(200);ok(await p.evaluate(()=>/Revisão da vida toda/.test(document.querySelector('.lpAviso')?.textContent||'')),'aviso aparece na tela 📊 Planilha');
-  ok(await p.evaluate(()=>!db.meta.leadPlanEnv[db.leads.find(x=>x.nome==='Lia Vida Toda').id]),'lead recusado será reenviado');
-  // usuário acrescenta a opção na lista → próxima atualização completa
-  sm.val[6].lista.push('Revisão da vida toda');await p.evaluate(()=>lpSync(true));
-  ok(linhas(minha.id).find(x=>x.Nome==='Lia Vida Toda').Assunto==='Revisão da vida toda'&&!await p.evaluate(()=>lpEst().syncAviso),'opção acrescentada na planilha: Assunto completado e aviso some');
-  // valor antigo fora da lista (gravado antes de a lista rejeitar) nunca é apagado ao completar outra célula
-  ok(linhas(minha.id).find(x=>x.Nome==='Ana Pereira').Assunto==='Aposentadoria negada'&&linhas(minha.id).some(x=>x.Assunto==='Usucapião'),'valores que já estavam na planilha não são apagados');
-  // regra que o robô não consegue ler: o flush acusa e ele grava célula a célula, sem travar e sem apagar
-  VAL_CEGA=true;await p.evaluate(()=>{upsert('leads',{nome:'Zeca Cego',status:'Em atendimento',assunto:'Assunto sem opção'});upsert('leads',{id:db.leads.find(x=>x.nome==='Joana Da Minha').id,status:'Aguardando cliente'});});
-  await p.evaluate(()=>lpSync(true,true));M=linhas(minha.id);
-  ok(!await p.evaluate(()=>lpEst().syncErro)&&M.find(x=>x.Nome==='Joana Da Minha').Etapa==='Aguardando cliente'&&M.find(x=>x.Nome==='Zeca Cego')&&M.find(x=>x.Nome==='Zeca Cego').Assunto===''&&/Assunto sem opção/.test(await p.evaluate(()=>lpEst().syncAviso||'')),'validação só acusada no flush: não trava, linha criada, valor avisado '+await p.evaluate(()=>lpEst().syncErro||''));
-  ok(M.find(x=>x.Nome==='Ana Pereira').Assunto==='Aposentadoria negada','nada apagado');VAL_CEGA=false;
-  // rede de segurança: validação desconhecida recusa só a célula, não a atualização
-  sm.val[8]={lista:['Só esta'],inv:false};const r7=await p.evaluate(()=>lpSync(true,true));
-  ok(!await p.evaluate(()=>lpEst().syncErro)&&/Etapa/.test(await p.evaluate(()=>lpEst().syncAviso||''))&&linhas(minha.id).find(x=>x.Nome==='Joana Da Minha').Etapa==='Aguardando cliente','etapa fora da lista: avisa, não trava e não apaga');delete sm.val[8];await p.evaluate(()=>lpSync(true,true));
-  await p.evaluate(()=>closeModal());
-  const iA0=C[iA];C[iA]='Tema';await p.evaluate(()=>lpBuscar('auto'));ok(await p.evaluate(()=>/não tem a coluna “Assunto”/.test(lpEst().erro||'')),'sem coluna Assunto: aviso');C[iA]=iA0;await p.evaluate(()=>lpBuscar('auto'));}}
+ const jo=await p.evaluate(()=>{const l=db.leads.find(x=>x.nome==='Joana Da Minha');return {cat:l.assuntoCat,as:l.assunto,cid:l.cidade,or:l.origem,tel:l.telefone,ds:l.descricao};});
+ ok(jo.cat==='BPC/LOAS'&&jo.as==='mãe idosa'&&jo.cid==='Bauru/SP'&&jo.or==='Site'&&jo.tel==='14 96666-4444'&&!jo.ds,'Assunto → lista do lead; Observações → resumo '+JSON.stringify(jo));
+ ok(linhas(minha.id).filter(x=>x.Nome==='Joana Da Minha').length===1&&L_('Joana Da Minha')['ID (não mexer)'],'linha da Joana ligada (sem duplicar)');
+ // o que o usuário escreve na planilha fica, até o app mudar AQUELE campo
+ const sh=minha.abas[0],C=cab(minha.id),ci=n=>C.indexOf(n),ln=n=>sh.d.findIndex(r=>r[1]===n);
+ sh.d[ln('Ana Pereira')][ci('Observações')]='Editado na planilha';sh.d[ln('Ana Pereira')][ci('Etapa')]='Fechado';sh.d[ln('Carlos Já Cadastrado')][ci('Cidade/UF')]='Digitado na planilha';
+ await p.evaluate(()=>{const a=db.leads.find(x=>x.nome==='Ana Pereira');upsert('leads',{id:a.id,telefone:'(14) 98888-0000'});});const rA=await p.evaluate(()=>lpSync(true));
+ ok(L_('Ana Pereira').Telefone==='(14) 98888-0000'&&L_('Ana Pereira')['Observações']==='Editado na planilha'&&L_('Ana Pereira').Etapa==='Fechado'&&L_('Carlos Já Cadastrado')['Cidade/UF']==='Digitado na planilha','só o campo mudado no app foi para a planilha; o que foi escrito nela ficou '+JSON.stringify(rA));
+ const rT=await p.evaluate(()=>lpSync(true,true));ok(rT.alteradas===0&&L_('Ana Pereira')['Observações']==='Editado na planilha'&&L_('Ana Pereira').Etapa==='Fechado','“🔄 Atualizar a planilha agora” não escreve por cima do que foi alterado na planilha');
+ await p.evaluate(()=>{const a=db.leads.find(x=>x.nome==='Ana Pereira');upsert('leads',{id:a.id,assunto:'Resumo novo no app'});});await p.evaluate(()=>lpSync(true));
+ ok(L_('Ana Pereira')['Observações']==='Resumo novo no app'&&L_('Ana Pereira').Etapa==='Fechado','alteração nova no app vai para a planilha (só aquele campo)');
+ ok(cores()===antes,'cores do usuário intactas');
+ // lista que rejeita: valor parecido vira a opção; sem opção parecida → célula fica como está + aviso; acrescentou a opção → entra
+ await p.evaluate(()=>{addOpcao('assuntoLead','Revisão da vida toda');upsert('leads',{nome:'Lia Vida Toda',status:'Em atendimento',assuntoCat:'Revisão da vida toda'});upsert('leads',{nome:'Rui Loas',status:'Em atendimento',assuntoCat:'BPC/LOAS idoso'});});
+ await p.evaluate(()=>lpSync(true));
+ ok(L_('Rui Loas')?.Assunto==='BPC/LOAS','valor parecido vira a opção da lista');
+ ok(L_('Lia Vida Toda')&&L_('Lia Vida Toda').Assunto==='','fora da lista: linha criada com o Assunto em branco');
+ const av=await p.evaluate(()=>lpEst().syncAviso||'');ok(/Revisão da vida toda/.test(av)&&/Assunto/.test(av)&&/Lia Vida Toda/.test(av)&&!/Rui/.test(av),'aviso com o valor, a coluna e o lead: '+av);
+ await p.evaluate(()=>{closeModal();A.leadPlan();});await p.waitForTimeout(200);ok(await p.evaluate(()=>/Revisão da vida toda/.test(document.querySelector('.lpAviso')?.textContent||'')),'aviso aparece na tela 📊 Planilha');await p.evaluate(()=>closeModal());
+ sm.val[6].lista.push('Revisão da vida toda');await p.evaluate(()=>lpSync(true));
+ ok(L_('Lia Vida Toda').Assunto==='Revisão da vida toda'&&!/Revisão/.test(await p.evaluate(()=>lpEst().syncAviso||'')),'opção acrescentada na planilha: Assunto entra e sai do aviso');
+ // regra que o robô não consegue ler: só o flush acusa → grava célula a célula, sem travar e sem apagar
+ VAL_CEGA=true;await p.evaluate(()=>{upsert('leads',{nome:'Zeca Cego',status:'Em atendimento',assuntoCat:'Assunto sem opção'});upsert('leads',{id:db.leads.find(x=>x.nome==='Joana Da Minha').id,status:'Aguardando cliente'});});
+ await p.evaluate(()=>lpSync(true));
+ ok(!await p.evaluate(()=>lpEst().syncErro)&&L_('Joana Da Minha').Etapa==='Aguardando cliente'&&L_('Zeca Cego')&&L_('Zeca Cego').Assunto===''&&/Assunto sem opção/.test(await p.evaluate(()=>lpEst().syncAviso||'')),'validação só acusada no flush: não trava, linha criada, valor avisado');
+ ok(L_('Ana Pereira').Assunto==='Aposentadoria','nada apagado');VAL_CEGA=false;
+ sm.val[8]={lista:['Só esta'],inv:false};await p.evaluate(()=>upsert('leads',{id:db.leads.find(x=>x.nome==='Joana Da Minha').id,status:'Proposta enviada'}));await p.evaluate(()=>lpSync(true));
+ ok(!await p.evaluate(()=>lpEst().syncErro)&&/Etapa/.test(await p.evaluate(()=>lpEst().syncAviso||''))&&L_('Joana Da Minha').Etapa==='Aguardando cliente','etapa fora da lista: avisa, não trava e não apaga');delete sm.val[8];await p.evaluate(()=>lpSync(true));
+ ok(L_('Joana Da Minha').Etapa==='Proposta enviada','lista liberada: a etapa entra');
+ // robô antigo (sem “versao” na resposta): aviso e nada marcado como enviado
+ await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{const r=await window._lpo(c);if(c.leadsSync)delete r.versao;return r;};upsert('leads',{id:db.leads.find(x=>x.nome==='Rui Loas').id,cidade:'Marília/SP'});});
+ await p.evaluate(()=>lpSync(true));ok(await p.evaluate(()=>/anterior à versão 16/.test(lpEst().syncErro||'')&&db.meta.leadPlanEnv2[db.leads.find(x=>x.nome==='Rui Loas').id].cidade!=='Marília/SP'),'robô antigo: aviso e o campo fica pendente');
+ await p.evaluate(()=>{lpRobo=window._lpo;});await p.evaluate(()=>lpSync(true));ok(await p.evaluate(()=>!lpEst().syncErro&&db.meta.leadPlanEnv2[db.leads.find(x=>x.nome==='Rui Loas').id].cidade==='Marília/SP'),'robô novo: enviado');
+ // migração (quem já usava a planilha antes): relato que o sistema tinha posto em Observações vira o resumo; o que o usuário escreveu fica; Assunto vem da planilha
+ sh.d[ln('Eva Antiga')][ci('Observações')]='Primeira conversa ok';sh.d[ln('Eva Antiga')][ci('Assunto')]='';sh.d[ln('Gil Antigo')][ci('Observações')]='Escrito pelo usuário';sh.d[ln('Gil Antigo')][ci('Assunto')]='Outros assuntos';sh.d[ln('Fábio Antigo')][ci('Etapa')]='Fechado';
+ await p.evaluate(()=>{['Eva Antiga','Gil Antigo'].forEach(n=>{db.leads.find(x=>x.nome===n).assuntoCat='';});const env={};lpItens().forEach(it=>{env[it.id]=JSON.stringify([it.etapa,it.ultimo,it.proximo,it.perda,it.cad]);});db.meta.leadPlanEnv=env;db.meta.leadPlanEnv2={};setLpCfg({migr16:false});});
+ const rM=await p.evaluate(()=>lpSync(true));
+ ok(L_('Eva Antiga')['Observações']==='Revisão da vida toda'&&L_('Eva Antiga').Assunto==='Revisão da vida toda'&&await p.evaluate(()=>db.leads.find(x=>x.nome==='Eva Antiga').assuntoCat==='Revisão da vida toda'),'migração: relato trocado pelo resumo e Assunto preenchido onde estava vazio '+JSON.stringify(L_('Eva Antiga')));
+ ok(L_('Gil Antigo')['Observações']==='Escrito pelo usuário'&&await p.evaluate(()=>db.leads.find(x=>x.nome==='Gil Antigo').assuntoCat==='Outros assuntos')&&L_('Fábio Antigo').Etapa==='Fechado','migração: o que o usuário escreveu fica e o Assunto da planilha vai para o lead');
+ ok(await p.evaluate(()=>lpCfg().migr16&&!db.meta.leadPlanEnv),'migração feita uma vez só');
+ // formulário do lead: Assunto (lista com ＋) e logo depois Observações, antes do contato inicial
+ await p.evaluate(()=>{closeModal();formLead();});await p.waitForTimeout(200);
+ const fl=await p.evaluate(()=>{const n=[...mForm.querySelectorAll('[name]')].map(e=>e.name);return {ord:['assuntoCat','assunto','primeiroContato'].map(k=>n.indexOf(k)),mais:!!mForm.querySelector('[data-addopt="assuntoLead"]'),lab:mForm.elements.assunto.closest('.fld').textContent};});
+ ok(fl.ord[0]>=0&&fl.ord[0]<fl.ord[1]&&fl.ord[1]<fl.ord[2]&&fl.mais&&/Observações/.test(fl.lab),'formulário: Assunto (lista com ＋) → Observações → Contato inicial '+JSON.stringify(fl));
+ await p.evaluate(()=>closeModal());
+ const C2=cab(minha.id),iA=C2.indexOf('Assunto'),iA0=C2[iA];C2[iA]='Tema';await p.evaluate(()=>lpBuscar('auto'));ok(await p.evaluate(()=>/não tem a coluna “Assunto”/.test(lpEst().erro||'')),'sem coluna Assunto: aviso');C2[iA]=iA0;await p.evaluate(()=>lpBuscar('auto'));}
 // robô anterior à 12 (a leitura não traz “versao”) → aviso para atualizar
 await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{const r=await window._lpo(c);if(c.leadsLer)delete r.versao;return r;};});await p.evaluate(()=>lpBuscar('auto'));
-ok(await p.evaluate(()=>/anterior à versão 15/.test(lpEst().erro||'')),'robô anterior à 15: aviso para atualizar');
+ok(await p.evaluate(()=>/anterior à versão 16/.test(lpEst().erro||'')),'robô anterior à 16: aviso para atualizar');
 await p.evaluate(()=>{lpRobo=window._lpo;});
 // 9b) “🔎 Onde está o meu robô?” (Publicações › Configurar): links diretos (robô 11) + e-mail para a conta onde o robô roda
 await p.evaluate(()=>A.monConfig());await p.waitForTimeout(250);await p.click('#roboOnde');await p.waitForTimeout(600);

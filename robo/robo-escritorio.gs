@@ -17,6 +17,7 @@
  *   uma célula recusada nunca mais trava a atualização inteira.
  *   Versão 15: o Google só acusa a célula recusada quando “descarrega” as gravações (flush): o robô agora força o flush dentro da proteção,
  *   reconhece a lista suspensa pelo conteúdo (lista ou intervalo) e confere a coluna inteira (inclusive as linhas novas no fim).
+ *   Versão 16: grava só o campo que o app mudou — o que você escreveu na planilha fica, até o app mudar aquele campo de novo.
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -222,9 +223,9 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 15 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 16 });
   // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
-  if (p.acao === 'onde') return json_({ ok: true, versao: 15, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
+  if (p.acao === 'onde') return json_({ ok: true, versao: 16, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -232,7 +233,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 15, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 16, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -1064,7 +1065,7 @@ function leadsLer_(o) {
   const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
   for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
     out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
-  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 15, colunas: Object.keys(m) };
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 16, colunas: Object.keys(m) };
 }
 // ----- validação da planilha (versão 14): lista suspensa que REJEITA valor fora da lista não pode travar a atualização -----
 // lista exigida na coluna (null = aceita qualquer valor); por linha, como o Google guarda
@@ -1098,7 +1099,7 @@ function leadsGravar_(rg, vals, recusa) {
 }
 // grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
 function leadsSync_(o) {
-  try { return leadsSync0_(o); } catch (e) { throw new Error(e.message + ' (robô versão 15)'); }
+  try { return leadsSync0_(o); } catch (e) { throw new Error(e.message + ' (robô versão 16)'); }
 }
 function leadsSync0_(o) {
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
@@ -1107,42 +1108,47 @@ function leadsSync0_(o) {
     const v = sh.getRange(1, 1, last, lc).getValues(), m = leadsMapa_(v[0].map(String));
     if (m.nome == null || m.id == null) return { ok: false, erro: 'a planilha precisa das colunas “Nome” e “ID (não mexer)” na primeira linha' };
     const n0 = v.length, porId = {}; for (let i = 1; i < v.length; i++) { const id = String(v[i][m.id] || '').trim(); if (id) (porId[id] = porId[id] || []).push(i); }
-    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [], vazias = {}, recusados = [];
-    // listas que rejeitam valor fora delas (por coluna, lidas uma vez) e ajuste do valor; o que não cabe fica em branco e volta para o app como aviso
+    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), novas = [], res = [], recusados = [], muda = {};
+    // listas que rejeitam valor fora delas (por coluna, lidas uma vez) e ajuste do valor; o que não cabe não é gravado e volta para o app como aviso
     const RG = {}, regra = (k, linha) => { if (m[k] == null) return null; if (!RG[k]) RG[k] = leadsRegras_(sh, m[k] + 1); return RG[k](linha); };
     const cabe = (k, linha, x, id) => { const y = leadsAjusta_(regra(k, linha), x); if (y === null) { recusados.push({ id, campo: k, col: String(v[0][m[k]] || k), valor: String(x) }); return null; } return y; };   // null = não cabe
+    const txt = x => x instanceof Date ? Utilities.formatDate(x, CFG.TZ, 'dd/MM/yyyy') : String(x == null ? '' : x).trim();
+    // versão 16: só grava o campo que o APP mudou (o que alguém escreveu na planilha fica, até o app mudar aquele campo de novo).
+    // se = a célula só é trocada se ainda estiver com um destes valores ('' = só se estiver vazia)
+    const marca = (k, i, x, se, id) => { if (m[k] == null || x === undefined) return; const y = x == null || x === '' ? '' : cabe(k, i + 1, x, id); if (y == null) return;
+      const atual = txt(v[i][m[k]]); if (se && !se.some(s => leadsNorm_(s) === leadsNorm_(atual))) return; if (atual === txt(y)) return;
+      v[i][m[k]] = y; (muda[k] = muda[k] || {})[i] = atual; };
     (o.itens || []).slice(0, 600).forEach(it => {
       // linha vinda da planilha (ainda sem ID, mesmo nome) entra junto: é a linha que o app acabou de importar/ligar. Mesmo lead em 2 linhas: atualiza as duas.
       const alvo = (porId[it.id] || []).slice();
       if (it.linha && it.linha - 1 < v.length && !String(v[it.linha - 1][m.id] || '').trim() && leadsNorm_(v[it.linha - 1][m.nome]) === leadsNorm_(it.linhaNome || (it.cad && it.cad.nome))) alvo.push(it.linha - 1);
-      if (!alvo.length) { const r = new Array(lc).fill(''), c = it.cad || {};
-        LEADS_CAD_.forEach(k => { if (m[k] != null) { const y = cabe(k, 2, c[k] || '', it.id); r[m[k]] = y == null ? '' : y; } });
-        v.push(r); alvo.push(v.length - 1); tocadas[v.length - 1] = 'nova'; }
-      // linhas que já existiam: completa só as células de cadastro VAZIAS (nunca apaga o que alguém digitou) — versão 13
-      alvo.forEach(i => { if (i >= n0 || !it.cad) return; LEADS_CAD_.forEach(k => { const x = String(it.cad[k] || '').trim();
-        if (m[k] != null && x && String(v[i][m[k]] == null ? '' : v[i][m[k]]).trim() === '') { const y = cabe(k, i + 1, x, it.id); if (y != null && y !== '') { v[i][m[k]] = y; (vazias[k] = vazias[k] || {})[i] = y; } } }); });
-      alvo.forEach(i => { const r = v[i], put = (k, x) => { if (m[k] != null && x !== undefined) { const y = x == null ? '' : cabe(k, i + 1, x, it.id); if (y != null) r[m[k]] = y; } };   // não cabe na lista: a célula fica como está
-        put('etapa', it.etapa); put('ultimo', it.ultimo); put('proximo', it.proximo); put('perda', it.perda); put('id', it.id);
-        if (m.nosis != null && !String(r[m.nosis] || '').trim()) r[m.nosis] = '✔ ' + hoje;
-        if (!tocadas[i]) tocadas[i] = 'acomp'; });
+      if (!alvo.length) {   // lead sem linha: linha nova no fim, com tudo
+        const r = new Array(lc).fill(''), c = it.cad || {}, i = v.length;
+        LEADS_CAD_.forEach(k => { if (m[k] != null && c[k]) { const y = cabe(k, 2, c[k], it.id); if (y != null) r[m[k]] = y; } });
+        ['etapa', 'ultimo', 'proximo', 'perda'].forEach(k => { if (m[k] != null && it[k]) { const y = cabe(k, 2, it[k], it.id); if (y != null) r[m[k]] = y; } });
+        r[m.id] = it.id; if (m.nosis != null) r[m.nosis] = '✔ ' + hoje;
+        v.push(r); novas.push(i); porId[it.id] = [i]; res.push({ id: it.id, linha: i + 1 }); return; }
+      alvo.forEach(i => {
+        ['etapa', 'ultimo', 'proximo', 'perda'].forEach(k => marca(k, i, it[k], null, it.id));
+        Object.keys(it.set || {}).forEach(k => { if (LEADS_CAD_.indexOf(k) >= 0) { const s = it.set[k] || {}; marca(k, i, s.v == null ? '' : s.v, s.se || null, it.id); } });
+        marca('id', i, it.id, null, it.id);
+        if (m.nosis != null && !txt(v[i][m.nosis])) marca('nosis', i, '✔ ' + hoje, null, it.id); });
       porId[it.id] = alvo; res.push({ id: it.id, linha: alvo[0] + 1 });
     });
-    // grava: colunas de acompanhamento inteiras (não mexe no que o marketing digita) + cadastro só das linhas novas
-    const ac = ['etapa', 'ultimo', 'proximo', 'perda', 'nosis', 'id'].filter(k => m[k] != null);
     const recusa = (linha, col, x) => { const i = linha - 1, id = i < v.length && m.id != null ? String(v[i][m.id] || '') : '';
       recusados.push({ id, campo: '', col: String(v[0][col - 1] || ''), valor: String(x) }); };
-    if (n0 > 1) ac.forEach(k => leadsGravar_(sh.getRange(2, m[k] + 1, n0 - 1, 1), v.slice(1, n0).map(r => [r[m[k]]]), recusa));
-    // cadastro vazio completado: relê a coluna na hora e grava SÓ as células que ainda estão vazias (em blocos seguidos), nunca a coluna inteira
-    let completadas = 0;
-    Object.keys(vazias).forEach(k => { if (n0 < 2) return; const col = m[k] + 1, atual = sh.getRange(2, col, n0 - 1, 1).getValues();
-      const ls = Object.keys(vazias[k]).map(Number).filter(i => atual[i - 1] && String(atual[i - 1][0] == null ? '' : atual[i - 1][0]).trim() === '').sort((a, b) => a - b);
+    // grava SÓ as células que mudaram (em blocos seguidos da mesma coluna). Relê a coluna na hora: se alguém digitou nela nesse meio-tempo, vale o digitado
+    let alteradas = 0;
+    Object.keys(muda).forEach(k => { if (n0 < 2) return; const col = m[k] + 1, agora = sh.getRange(2, col, n0 - 1, 1).getValues();
+      const ls = Object.keys(muda[k]).map(Number).filter(i => i < n0 && agora[i - 1] && txt(agora[i - 1][0]) === muda[k][i]).sort((a, b) => a - b);
       for (let a = 0; a < ls.length;) { let b = a; while (b + 1 < ls.length && ls[b + 1] === ls[b] + 1) b++;
-        leadsGravar_(sh.getRange(ls[a] + 1, col, b - a + 1, 1), ls.slice(a, b + 1).map(i => [vazias[k][i]]), recusa); completadas += b - a + 1; a = b + 1; } });
-    if (v.length > n0) {   // linhas novas: um bloco só, na 1ª linha livre AGORA (se alguém digitou uma linha enquanto isso, não escreve por cima)
-      const ini = Math.max(sh.getLastRow(), n0) + 1, n = v.length - n0;
+        leadsGravar_(sh.getRange(ls[a] + 1, col, b - a + 1, 1), ls.slice(a, b + 1).map(i => [v[i][m[k]]]), recusa); alteradas += b - a + 1; a = b + 1; } });
+    if (novas.length) {   // linhas novas: um bloco só, na 1ª linha livre AGORA (se alguém digitou uma linha enquanto isso, não escreve por cima)
+      const ini = Math.max(sh.getLastRow(), n0) + 1, n = novas.length;
       if (ini + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), ini + n - 1 - sh.getMaxRows());
-      leadsGravar_(sh.getRange(ini, 1, n, lc), v.slice(n0), (linha, col, x) => recusa(n0 + (linha - ini) + 1, col, x)); }
-    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, recusados: recusados.slice(0, 200), versao: 15 };
+      leadsGravar_(sh.getRange(ini, 1, n, lc), v.slice(n0), (linha, col, x) => recusa(n0 + (linha - ini) + 1, col, x));
+      res.forEach(x => { if (x.linha > n0) x.linha = ini + (x.linha - 1 - n0); }); }
+    return { ok: true, linhas: res, novas: novas.length, alteradas, completadas: alteradas, recusados: recusados.slice(0, 200), versao: 16 };
   } finally { lock.releaseLock(); }
 }
 // lê uma planilha inteira (ex.: a planilha antiga do marketing, para a importação única): títulos + linhas, como aparecem na tela
