@@ -11,6 +11,7 @@
  *
  * Planilha de leads com o marketing (versão 11): cole este código, rode “autorizarPlanilhaLeads” (o Google pede a permissão
  *   de planilhas) e atualize a implantação (Implantar › Gerenciar implantações › lápis › Nova versão). O resto é feito pelo app (Leads › 📊 Planilha).
+ *   Versão 12: a coluna “Assunto” vale como “Motivo da procura” (planilha montada pelo usuário). Basta colar o código e criar uma Nova versão.
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -216,9 +217,9 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 11 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 12 });
   // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
-  if (p.acao === 'onde') return json_({ ok: true, versao: 11, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
+  if (p.acao === 'onde') return json_({ ok: true, versao: 12, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -226,7 +227,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 11, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 12, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -965,11 +966,12 @@ function buscar_(url, opt) {
   }
   throw new Error(ultimo);
 }
-// ===================== LEADS: planilha compartilhada com o marketing (versão 11) =====================
+// ===================== LEADS: planilha compartilhada com o marketing (versão 11; “Assunto” aceito na versão 12) =====================
 // Colunas A–H: cadastro (preenchidas por você/marketing). I–N: acompanhamento, preenchidas só pelo sistema (fundo cinza).
 // A coluna “ID (não mexer)” liga a linha ao lead do app (fica oculta). As colunas são achadas pelo título: pode reordenar.
 const LEADS_COLS_ = ['Data', 'Nome', 'Telefone / WhatsApp', 'Cidade / UF', 'Origem', 'Área', 'Motivo da procura', 'Observações', 'Etapa', 'Último contato', 'Próximo contato', 'Motivo da perda', 'No sistema', 'ID (não mexer)'];
-const LEADS_CHAVE_ = { data: 'data', nome: 'nome', telefone: 'telefone', cidade: 'cidade', origem: 'origem', area: 'area', motivo: 'motivo da procura', obs: 'observacoes',
+// cada campo aceita mais de um título (o 1º que existir na planilha vale): a planilha do usuário usa “Assunto” no lugar de “Motivo da procura” (versão 12)
+const LEADS_CHAVE_ = { data: 'data', nome: 'nome', telefone: 'telefone', cidade: 'cidade', origem: 'origem', area: 'area', motivo: ['motivo da procura', 'assunto'], obs: 'observacoes',
   etapa: 'etapa', ultimo: 'ultimo contato', proximo: 'proximo contato', perda: 'motivo da perda', nosis: 'no sistema', id: 'id' };
 /** Rode UMA vez (versão 11) para permitir que o robô leia e atualize a planilha de leads. */
 function autorizarPlanilhaLeads() {
@@ -982,8 +984,10 @@ function leadsAba_(ss) { return ss.getSheetByName('Leads') || ss.getSheets()[0];
 // coluna (0-based) de cada campo, pelo título da linha 1
 function leadsMapa_(cab) {
   const n = cab.map(leadsNorm_), m = {};
-  Object.keys(LEADS_CHAVE_).forEach(k => { const alvo = LEADS_CHAVE_[k];
-    let i = n.findIndex(h => h === alvo); if (i < 0) i = n.findIndex(h => k === 'id' ? /^id\b/.test(h) : h.indexOf(alvo) === 0); if (i >= 0) m[k] = i; });
+  Object.keys(LEADS_CHAVE_).forEach(k => { const alvos = [].concat(LEADS_CHAVE_[k]); let i = -1;
+    alvos.some(alvo => (i = n.findIndex(h => h === alvo)) >= 0);
+    if (i < 0) alvos.some(alvo => (i = n.findIndex(h => k === 'id' ? /^id\b/.test(h) : h.indexOf(alvo) === 0)) >= 0);
+    if (i >= 0) m[k] = i; });
   return m;
 }
 function leadsCriar_(o) {
@@ -1054,7 +1058,7 @@ function leadsLer_(o) {
   const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
   for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
     out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
-  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null };
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 12, colunas: Object.keys(m) };
 }
 // grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
 function leadsSync_(o) {

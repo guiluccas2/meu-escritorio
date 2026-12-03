@@ -1,4 +1,4 @@
-// Meu Escritório — Leads: planilha do Google compartilhada com o marketing (pelo robô, versão 11) e ações do follow-up
+// Meu Escritório — Leads: planilha do Google compartilhada com o marketing (pelo robô, versão 11; “Assunto” na 12) e ações do follow-up
 'use strict';
 /* Como funciona (combinado com o usuário em dez/2026):
    · A planilha tem as colunas de cadastro (Data, Nome, Telefone / WhatsApp, Cidade / UF, Origem, Área, Motivo da procura, Observações),
@@ -9,9 +9,12 @@
    · Toda mudança de lead/conversa/tarefa do lead agenda o envio do acompanhamento (lpSyncAgendar → lpSync). Lead sem linha (cadastrado
      no app, ou vindo da planilha antiga) ganha uma linha nova no fim.
    · Importação única da planilha antiga do marketing: lpImportarAntiga (com prévia, backup antes, sem duplicar).
-   Configuração em db.meta.leadPlan {id, url, nome, criadaEm, antigaEm}; o que já foi enviado em db.meta.leadPlanEnv {leadId: assinatura}.
+   · Cores, listas suspensas e cabeçalho: por padrão o sistema NÃO mexe (a planilha do usuário tem as dele — pedido de dez/2026);
+     só com db.meta.leadPlan.corSistema = true o robô refaz as cores/listas (lpEstilo). O título “Assunto” vale como “Motivo da procura” (robô ≥ 12).
+   Configuração em db.meta.leadPlan {id, url, nome, criadaEm, antigaEm, corSistema}; o que já foi enviado em db.meta.leadPlanEnv {leadId: assinatura}.
    Situação da última busca (só deste aparelho): localStorage escritorio_leadplan. */
-const LP_VER = 11;
+const LP_VER = 12;
+const lpCorPropria = () => lpCfg().corSistema !== true;   // padrão: manter as cores e listas da planilha
 const lpCfg = () => db.meta.leadPlan || {};
 const setLpCfg = o => { db.meta.leadPlan = {...lpCfg(), ...o}; save(); };
 const lpEst = () => { try{ return JSON.parse(localStorage.getItem('escritorio_leadplan') || '{}'); }catch(e){ return {}; } };
@@ -58,6 +61,7 @@ async function lpBuscar(motivo){
     if(novos || ligados){ save(); await lpSync(true); }
     setLpEst({ult:Date.now(), erro:'', novos, ligados, nomePlan:r.nome || ''});
     try{ await lpEstilo(); }catch(e){}   // 1ª vez com o robô novo (ou lista mudou): aplica as cores na planilha
+    if(!r.versao) setLpEst({erro:`o robô é anterior à versão ${LP_VER}: a coluna “Assunto” não é lida — cole o código novo no Apps Script e crie uma Nova versão da implantação`});
     if(r.temId === false) setLpEst({erro:'a planilha não tem a coluna “ID (não mexer)” — sem ela o sistema não marca as linhas importadas'});
   }catch(e){ erro = /fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message; setLpEst({ult:Date.now(), erro}); }
   finally{ lpBusy = false; }
@@ -104,7 +108,7 @@ function lpEstiloDados(){
   const motivos = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR')).slice(0, 60).map(x => x[0]).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   return {origens:OPT.origemLead, areas:OPT.area, motivos, etapas:OPT.statusLead, perdas:OPT.motivoPerda}; }
 async function lpEstilo(forcar){
-  const c = lpCfg(); if(!c.id) return null;
+  const c = lpCfg(); if(!c.id || (!forcar && lpCorPropria())) return null;   // cores/listas do usuário: não mexe
   const dados = lpEstiloDados(), h = JSON.stringify(dados);
   if(!forcar && c.estiloHash === h) return null;
   const r = await lpRobo({leadsEstilo:{id:c.id, ...dados}});
@@ -161,13 +165,15 @@ function formLeadPlan(){
   const sit = c.id ? `<div class="small">📊 <b>${esc(c.nome || 'Planilha de leads')}</b> · <a href="${esc(c.url || 'https://docs.google.com/spreadsheets/d/' + c.id)}" target="_blank" rel="noopener">abrir a planilha ↗</a></div>
       <div class="small muted">Última busca: ${quando(e.ult)}${e.novos ? ` · ${e.novos} novo(s)` : ''}${e.erro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.erro)}</span>` : ''} · planilha atualizada pelo sistema: ${quando(e.syncEm)}${e.syncErro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.syncErro)}</span>` : ''}</div>`
     : `<div class="small">Ainda não há planilha ligada. Crie a planilha nova no seu Google Drive (com as colunas combinadas, listas suspensas e a parte cinza do sistema) e depois compartilhe com o marketing.</div>`;
-  openForm({title:'📊 Planilha de leads (marketing)', data:{url:c.url || '', antiga:'', fuDias:fu.dias.join(', '), fuMax:fu.max},
+  openForm({title:'📊 Planilha de leads (marketing)', data:{url:c.url || '', corPropria:lpCorPropria(), antiga:'', fuDias:fu.dias.join(', '), fuMax:fu.max},
     fields:[{type:'html', html:`<div class="lpSit" style="margin:-4px 0 10px">${sit}</div>
-      <div class="small muted" style="margin-bottom:8px">Como funciona: cada linha nova (com Nome) vira um lead em “Em atendimento”, com a tarefa “📞 Primeiro contato” para o mesmo dia. Telefone igual a um lead que já existe não duplica. As colunas cinza (Etapa, Último contato, Próximo contato, Motivo da perda, No sistema) são atualizadas pelo sistema. Precisa do robô do Google na versão ${LP_VER}.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">${c.id ? '<button type="button" class="btn primary" id="lpBuscar">📥 Buscar leads agora</button><button type="button" class="btn" id="lpEnviar">🔄 Atualizar a planilha agora</button><button type="button" class="btn" id="lpCores" title="Cores por etapa, origem, área, motivo da procura e motivo da perda; listas suspensas; colunas centralizadas">🎨 Refazer cores e listas</button>' : '<button type="button" class="btn primary" id="lpCriar">✨ Criar a planilha nova no meu Drive</button>'}</div>`},
+      <div class="small muted" style="margin-bottom:8px">Como funciona: cada linha nova (com Nome) vira um lead em “Em atendimento”, com a tarefa “📞 Primeiro contato” para o mesmo dia. Telefone igual a um lead que já existe não duplica. As colunas cinza (Etapa, Último contato, Próximo contato, Motivo da perda, No sistema) são atualizadas pelo sistema. “Assunto” vale como “Motivo da procura”. Precisa do robô do Google na versão ${LP_VER}.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">${c.id ? '<button type="button" class="btn primary" id="lpBuscar">📥 Buscar leads agora</button><button type="button" class="btn" id="lpEnviar">🔄 Atualizar a planilha agora</button>' + (lpCorPropria() ? '' : '<button type="button" class="btn" id="lpCores" title="Cores por etapa, origem, área, motivo da procura e motivo da perda; listas suspensas; colunas centralizadas">🎨 Refazer cores e listas</button>') : '<button type="button" class="btn primary" id="lpCriar">✨ Criar a planilha nova no meu Drive</button>'}</div>`},
       {type:'grupo', label:'🔗 Usar uma planilha que já existe', fechado:!!c.id},
       {k:'url', label:'Link da planilha de leads', full:true, ph:'https://docs.google.com/spreadsheets/d/…'},
-      {type:'html', html:'<div class="small muted">A primeira linha precisa ter os títulos (Nome, Telefone / WhatsApp, … e “ID (não mexer)”). A planilha criada pelo botão acima já vem pronta.</div>'},
+      {type:'html', html:'<div class="small muted">A primeira linha precisa ter os títulos (Nome, Telefone, Assunto ou Motivo da procura, … e “ID (não mexer)”, que pode ficar oculta). A planilha criada pelo botão acima já vem pronta.</div>'},
+      {k:'corPropria', label:'🎨 Manter as cores, listas suspensas e o cabeçalho da minha planilha (o sistema só preenche os dados)', type:'check', full:true},
+      {type:'html', html:'<div class="small muted">Desmarcado: o sistema pinta a planilha com as cores dele e refaz as listas sempre que uma lista do app muda (apaga as regras de cor que você criou).</div>'},
       {type:'grupo', label:'📦 Importar a planilha antiga do marketing (uma vez)', fechado:!!c.antigaEm},
       ...(c.antigaEm ? [{type:'html', html:`<div class="small">✔ Importada em ${fmtD(c.antigaEm)}. Importar de novo não duplica (telefone igual = mesmo lead).</div>`}] : []),
       {k:'antiga', label:'Link da planilha antiga', full:true, ph:'https://docs.google.com/spreadsheets/d/…'},
@@ -197,10 +203,13 @@ function formLeadPlan(){
     onSave: out => {
       const dias = String(out.fuDias || '').split(/[^\d]+/).map(n => parseInt(n, 10)).filter(n => n > 0).slice(0, 10);
       db.meta.leadFU = {dias:dias.length ? dias : [2, 5, 10], max:Math.max(1, parseInt(out.fuMax, 10) || 3)};
+      const sist = !out.corPropria, mudouCor = sist !== (lpCfg().corSistema === true);
+      if(mudouCor) setLpCfg({corSistema:sist, estiloHash:''});
       const id = lpIdDe(out.url);
       if(out.url && !id){ toast('⚠️ Link da planilha não reconhecido'); return false; }
-      if(id && id !== lpCfg().id){ setLpCfg({id, url:out.url.trim(), nome:'', criadaEm:''}); db.meta.leadPlanEnv = {}; db.leads.forEach(l => { delete l.planId; }); setTimeout(() => lpBuscar('manual'), 300); }
+      if(id && id !== lpCfg().id){ setLpCfg({id, url:out.url.trim(), nome:'', criadaEm:'', estiloHash:''}); db.meta.leadPlanEnv = {}; db.leads.forEach(l => { delete l.planId; }); setTimeout(() => lpBuscar('manual'), 300); }
       else if(!out.url && lpCfg().id && !lpCfg().criadaEm && confirm('Desligar a planilha de leads? (a planilha continua no Drive)')) setLpCfg({id:'', url:'', nome:''});
+      if(mudouCor && sist && lpCfg().id && !(id && id !== c.id)) lpEstilo(true).catch(e => toast('⚠️ Cores da planilha: ' + e.message));
       save(); toast('Salvo'); }
   });
 }
