@@ -19,5 +19,6 @@
 - `tcmpficha.js` — 🖨️ ficha do compromisso com os dados do processo: botão na Agenda, na aba do processo (item e seção) e no cliente; seleção múltipla da Agenda (uma ficha por página); logo no cabeçalho; Word (MHTML com a imagem); celular.
 - `tleadplan.js` — leads × planilha do Google (o código do robô roda simulado num vm): criar a planilha, linha nova → lead + “Primeiro contato”, telefone igual não duplica, acompanhamento na planilha, follow-up (mandei mensagem → ver se respondeu → não respondeu ×3 → Perdido), reunião na Agenda, importação da planilha antiga, 390 px. `tleadcumprido.js` cobre as etapas novas e a migração.
 - `tnavhist.js` — “🌐 Histórico completo pelo navegador” na aba Andamentos: instruções e tela de retorno (`#/navegador/<id>`) só daquele processo; linhas de outros processos são ignoradas; a rodada geral continua igual; 390 px.
+- `tandordem.js` — movimentações do mesmo dia na ordem do site do tribunal (`ordem` gravado por `navOrdemSite`, lista mais recente primeiro ou mais antiga primeiro; `byAndDesc` em base.js); colar de novo acerta as já registradas.
 - `ttitulo.js` — título das telas: nome comprido quebra linha e os botões ficam no mesmo lugar (computador e celular).
 - `twf.js` — workflows. Demais: compromissos, seleção em lote, processos, pessoas, novidades.

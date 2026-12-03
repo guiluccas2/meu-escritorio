@@ -64,6 +64,7 @@ O QUE ANOTAR
 - Demais processos: todas as movimentações com data IGUAL OU POSTERIOR à indicada.
 - As movimentações que já estiverem no sistema são ignoradas automaticamente.
 - De cada uma: data (e hora, se houver) e a descrição completa como aparece no site, incluindo o complemento.
+- ORDEM: cole as movimentações EXATAMENTE na ordem em que aparecem na lista do site (sem reordenar, sem agrupar), começando pela primeira da lista. A ordem das movimentações do mesmo dia é importante e o sistema a reproduz pela ordem das linhas.
 - TEXTO COMPLETO DOS ATOS: quando a movimentação for um ato com conteúdo — despacho, decisão, sentença, acórdão, ato ordinatório, certidão com determinação, intimação/edital publicado, ata de audiência, laudo —, copie também o INTEIRO TEOR do ato (o texto todo, sem resumir), que no e-SAJ costuma aparecer junto da movimentação e no PJe ao abrir o documento na linha do tempo. Se o texto não estiver acessível (sigilo, documento só em PDF que não abre na página), anote isso no campo "texto".
 
 ENTREGAR O RESULTADO
@@ -76,6 +77,19 @@ ENTREGAR O RESULTADO
 3. Clique em "Carregar movimentações" e me diga quantas foram carregadas${unico ? ' e se houve problema.\nTerminado este processo, a tarefa acabou: não consulte outros.' : ` e quais processos tiveram problema.
 Para não perder o trabalho, carregue em partes: a cada 5 processos consultados (os textos completos ocupam espaço), cole e carregue o que já tiver.`}`;
 }
+// objs na ordem colada → ordem (1, 2, 3…) de cada linha dentro do mesmo processo e dia, 1 = a mais antiga.
+// Sentido da lista de cada processo: se as datas descem (site mostra a mais recente primeiro, como o e-SAJ e o PJe), a 1ª linha do dia é a mais recente; se sobem, a última.
+function navOrdemSite(objs){
+  const dia = o => { const d = String(o.data || '').trim(), m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : d.slice(0, 10); };
+  const porProc = {}; objs.forEach((o, i) => { if(!o || o.nada || o.erro || !o.descricao) return; const k = digits(o.numero || ''); (porProc[k] = porProc[k] || []).push(i); });
+  const out = {};
+  Object.values(porProc).forEach(ix => {
+    let sobe = 0, desce = 0; for(let j = 1; j < ix.length; j++){ const a = dia(objs[ix[j - 1]]), b = dia(objs[ix[j]]); if(b > a) sobe++; else if(b < a) desce++; }
+    const doDia = {}; ix.forEach(i => (doDia[dia(objs[i])] = doDia[dia(objs[i])] || []).push(i));
+    Object.values(doDia).forEach(l => l.forEach((i, n) => { out[i] = sobe > desce ? n + 1 : l.length - n; }));
+  });
+  return out;
+}
 function navImportar(txt, soId){ // soId: tela de um único processo — linhas de outros processos são ignoradas
   let objs = [];
   const t = String(txt || '').trim(); if(!t) return {erro:'Cole o resultado da consulta no campo.'};
@@ -84,7 +98,10 @@ function navImportar(txt, soId){ // soId: tela de um único processo — linhas 
   if(!objs.length) return {erro:'Não encontrei linhas no formato esperado ({"numero": …}).'};
   const ex = new Set(db.monitor.map(m => m.id)), r = {novos:0, repetidos:0, semProc:[], problemas:[], outros:new Set(), consultados:new Set()}, hoje = today();
   const ult = {...navUlt()};
-  objs.forEach(o => {
+  // ordem do site no mesmo dia: o tribunal lista em ordem (em geral a mais recente primeiro) e a sequência do dia importa
+  // (concluso → sentença → remetido ao DJE). Cada movimentação recebe `ordem` dentro do seu dia (maior = mais recente).
+  const ord = navOrdemSite(objs);
+  objs.forEach((o, i) => {
     const pr = procPorNumero(o.numero || ''); const dg = digits(o.numero || '');
     if(!pr){ if(dg) r.semProc.push(o.numero); return; }
     if(soId && pr.id !== soId){ r.outros.add(mascaraCnj(dg)); return; }
@@ -97,10 +114,16 @@ function navImportar(txt, soId){ // soId: tela de um único processo — linhas 
     const teor = String(o.texto || o.inteiro_teor || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 30000);
     const chave = norm_s(desc).replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 40);
     const id = 'nav:' + dg + ':' + data + 'T' + hora + ':' + chave;
-    const jaAnd = db.andamentos.some(a => a.processoId === pr.id && a.data === data && norm_s(a.descricao || '').replace(/[^a-z0-9]+/g, ' ').trim().startsWith(chave.slice(0, 25)));
-    if(ex.has(id) || jaAnd){ r.repetidos++; return; }
+    const ordem = ord[i] || 0;
+    const jaAnd = db.andamentos.find(a => a.processoId === pr.id && a.data === data && norm_s(a.descricao || '').replace(/[^a-z0-9]+/g, ' ').trim().startsWith(chave.slice(0, 25)));
+    if(ex.has(id) || jaAnd){ r.repetidos++;
+      // já registrada: acerta a ordem do dia (e a hora) — colar de novo conserta movimentações trazidas antes fora de ordem
+      const m = db.monitor.find(x => x.id === id), an = jaAnd || (m?.andamentoId && byId('andamentos', m.andamentoId));
+      let mudou = false; [m, an].forEach(x => { if(!x) return; if(ordem && x.ordem !== ordem){ x.ordem = ordem; mudou = true; } if(hora && !x.hora) x.hora = hora; });
+      if(mudou) r.reordenados = (r.reordenados || 0) + 1;
+      return; }
     ex.add(id);
-    db.monitor.push({id, tipo:'movimento', fonte:'Tribunal', status:'nova', numero:mascaraCnj(dg), data, hora, tribunal:navTribunal(pr).sigla, orgao:'', titulo:desc.slice(0, 3000), texto:teor, link:'', processoId:pr.id, criadoEm:data});
+    db.monitor.push({id, tipo:'movimento', fonte:'Tribunal', status:'nova', numero:mascaraCnj(dg), data, hora, ordem, tribunal:navTribunal(pr).sigla, orgao:'', titulo:desc.slice(0, 3000), texto:teor, link:'', processoId:pr.id, criadoEm:data});
     r.novos++;
   });
   db.meta.navUlt = ult; setNavCfg({ultRodada:Date.now()}); save();
@@ -163,7 +186,7 @@ Object.assign(A, {
   navCarregar: () => {
     const um = (location.hash.match(/^#\/navegador\/(.+)$/) || [])[1], r = navImportar(document.getElementById('navIn').value, um ? decodeURIComponent(um) : ''), out = document.getElementById('navRes');
     if(r.erro){ toast(r.erro); if(out) out.textContent = r.erro; return; }
-    const msg = `✅ ${r.novos} movimentação(ões) nova(s) · ${r.consultados.size} processo(s) consultado(s)` + (r.repetidos ? ` · ${r.repetidos} já registrada(s)` : '')
+    const msg = `✅ ${r.novos} movimentação(ões) nova(s) · ${r.consultados.size} processo(s) consultado(s)` + (r.repetidos ? ` · ${r.repetidos} já registrada(s)` : '') + (r.reordenados ? ` · ordem do dia acertada em ${r.reordenados}` : '')
       + (r.problemas.length ? ` · ⚠️ problemas: ${r.problemas.join('; ')}` : '') + (r.outros.size ? ` · ignorados (outros processos): ${[...r.outros].join(', ')}` : '') + (r.semProc.length ? ` · não cadastrados: ${r.semProc.join(', ')}` : '');
     toast(`✅ ${r.novos} movimentação(ões) nova(s) carregada(s)`);
     render(); const o = document.getElementById('navRes'); if(o) o.innerHTML = esc(msg) + (r.novos ? ' — <a href="#/publicacoes" data-act="tab" data-g="mon" data-tab="mov">ver em Movimentações ›</a>' : '');

@@ -711,7 +711,7 @@ VIEWS.processo = id => {
   const p = byId('processos', id); if(!p) return notFound();
   if(p.servico) return servicoFicha(p);
   const convs = db.conversas.filter(c => c.processoId === id).sort(byDateDesc('dataHora'));
-  const ands = db.andamentos.filter(a => a.processoId === id).sort(byDateDesc('data'));
+  const ands = db.andamentos.filter(a => a.processoId === id).sort(byAndDesc);
   const prz = db.prazos.filter(x => x.processoId === id).sort((a, b) => (a.concluido - b.concluido) || (a.concluido ? b.data.localeCompare(a.data) : a.data.localeCompare(b.data)));
   const fin = db.financeiro.filter(l => l.processoId === id).sort(byDateAsc('vencimento')), avulsos = fin.filter(l => !l.acordoId);
   const acs = db.acordos.filter(a => a.processoId === id).sort(byDateDesc('data'));
@@ -998,7 +998,7 @@ VIEWS.busca = q => {
   const P = db.pessoas.filter(p => has(q, p.nome, p.nomeFantasia, p.pasta, pastaCurta(p.pasta), p.doc, digits(p.doc), ...telsDe(p).map(t => t.numero), p.email, p.obs, p.cidade, p.mae, nomesReps(p)));
   const PR = db.processos.filter(p => has(q, procCode(p), pastaCurta(byId('pessoas', p.clienteId)?.pasta) + '.' + p.seq, p.numero, digits(p.numero), p.titulo, p.resumo, p.obs, p.vara, p.comarca, p.outrasPartes, pessoaNome(p.clienteId), nomesPartes(p)));
   const C = db.conversas.filter(c => has(q, c.assunto, c.relato, c.proximaAcao)).sort(byDateDesc('dataHora'));
-  const A = db.andamentos.filter(a => has(q, a.descricao)).sort(byDateDesc('data'));
+  const A = db.andamentos.filter(a => has(q, a.descricao)).sort(byAndDesc);
   const L = db.leads.filter(l => has(q, l.nome, l.telefone, l.email, l.descricao));
   const tot = P.length + PR.length + C.length + A.length + L.length;
   return `<h1>🔎 Resultados para “${esc(q)}” <small>${tot} encontrado(s)</small></h1>

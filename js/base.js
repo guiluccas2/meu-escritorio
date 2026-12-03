@@ -229,6 +229,8 @@ function toastDesfazer(msg, fn){
 function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2200); }
 const byDateAsc = k => (a, b) => (a[k] || '9999').localeCompare(b[k] || '9999');
 const byDateDesc = k => (a, b) => (b[k] || '').localeCompare(a[k] || '');
+// andamentos/movimentações, mais recentes primeiro: data, depois hora, depois a ordem do site do tribunal no mesmo dia (`ordem`: maior = mais recente)
+const byAndDesc = (a, b) => String(b.data || '').slice(0, 10).localeCompare(String(a.data || '').slice(0, 10)) || String(b.hora || '').localeCompare(String(a.hora || '')) || String(b.data || '').localeCompare(String(a.data || '')) || (+b.ordem || 0) - (+a.ordem || 0);
 
 /* ===== Dias úteis (feriados nacionais + recesso forense 20/12 a 20/01, art. 220 CPC) ===== */
 function easter(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }

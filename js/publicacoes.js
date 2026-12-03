@@ -237,7 +237,7 @@ VIEWS.publicacoes = () => {
     const grupos = {}; movs.forEach(m => { const k = monProc(m)?.id || m.numero; (grupos[k] = grupos[k] || []).push(m); });
     body = (!c.roboUrl ? `<div class="card" style="background:var(--warnSoft)">Para receber as movimentações do DataJud, configure o <b>robô</b> (Google Apps Script) em <a href="#" data-act="monConfig">⚙️ Configurar</a>.</div>` : '')
       + `<p class="small muted"><span class="tag grey">DataJud</span> vem do CNJ, trazido pelo robô uma vez por dia, e pode atrasar dias ou semanas. <span class="tag ok">Tribunal</span> vem da consulta nos sites dos tribunais pelo navegador (<a href="#/navegador">🌐 atualizar pelo navegador</a>). Confirme para virar andamento do processo.</p>`
-      + (Object.keys(grupos).map(k => { const its = grupos[k].sort((a, b) => String(b.data || '').localeCompare(String(a.data || ''))), pr = monProc(its[0]);
+      + (Object.keys(grupos).map(k => { const its = grupos[k].sort(byAndDesc), pr = monProc(its[0]);
         return `<div class="card${pubFoco && pr && pubFoco.proc === pr.id ? ' pubFoco' : ''}"><h2>${pr ? `<a href="#/processo/${pr.id}">${esc(procLabel(pr))}</a>` : esc(its[0].numero)}<span class="sp"></span><button class="mini" data-act="movConfirmarTodas" data-k="${esc(k)}">✔ confirmar todas (${its.length})</button><button class="mini" data-act="movDescartarTodas" data-k="${esc(k)}">descartar todas</button></h2>${its.map(pubItemSeguro).join('')}</div>`; }).join('')
       || '<div class="empty">Nenhuma movimentação nova.</div>');
   }
@@ -326,7 +326,7 @@ function movConfirmarLista(l){
   let n = 0;
   l.forEach(it => { const pr = monProc(it); if(!pr){ toast('Processo não cadastrado: ' + it.numero); return; }
     const push = /^PUSH/.test(it.fonte || ''), trib = it.fonte === 'Tribunal';
-    const a = upsert('andamentos', {processoId:pr.id, data:it.data, tipo:push ? 'Movimentação (PUSH)' : trib ? 'Movimentação (tribunal)' : 'Movimentação (DataJud)', descricao:trib ? [it.titulo, it.texto].filter(Boolean).join('\n\n') : [it.titulo, push ? '' : it.texto].filter(Boolean).join(' — ') + (it.orgao ? `\n(${it.orgao})` : ''), origem:push ? 'PUSH' : trib ? 'Tribunal' : 'DataJud', monitorId:it.id});
+    const a = upsert('andamentos', {processoId:pr.id, data:it.data, ...(it.hora ? {hora:it.hora} : {}), ...(it.ordem ? {ordem:it.ordem} : {}), tipo:push ? 'Movimentação (PUSH)' : trib ? 'Movimentação (tribunal)' : 'Movimentação (DataJud)', descricao:trib ? [it.titulo, it.texto].filter(Boolean).join('\n\n') : [it.titulo, push ? '' : it.texto].filter(Boolean).join(' — ') + (it.orgao ? `\n(${it.orgao})` : ''), origem:push ? 'PUSH' : trib ? 'Tribunal' : 'DataJud', monitorId:it.id});
     it.status = 'confirmada'; it.andamentoId = a.id; it.processoId = pr.id; n++; });
   save(); if(n) toast(`${n} andamento(s) registrado(s)`); render();
 }

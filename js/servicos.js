@@ -117,7 +117,7 @@ document.addEventListener('change', e => { const k = e.target.dataset?.fs; if(!k
 /* ----- ficha ----- */
 function servicoFicha(p){
   const id = p.id, tab = ['conv', 'and', 'prz', 'fin', 'horas', 'tudo'].includes(tabs.serv) ? tabs.serv : 'prz', code = procCode(p);
-  const convs = db.conversas.filter(c => c.processoId === id).sort(byDateDesc('dataHora')), ands = db.andamentos.filter(a => a.processoId === id).sort(byDateDesc('data'));
+  const convs = db.conversas.filter(c => c.processoId === id).sort(byDateDesc('dataHora')), ands = db.andamentos.filter(a => a.processoId === id).sort(byAndDesc);
   const prz = db.prazos.filter(x => x.processoId === id).sort((a, b) => (a.concluido - b.concluido) || (a.data || '').localeCompare(b.data || ''));
   const fin = db.financeiro.filter(l => l.processoId === id).sort(byDateAsc('vencimento')), acs = db.acordos.filter(a => a.processoId === id), honRec = sum(fin.filter(l => l.natureza === 'entrada' && contaDe(l)?.kind === 'rec' && l.pagoEm).map(realV)), honAb = sum(fin.filter(l => l.natureza === 'entrada' && contaDe(l)?.kind === 'rec' && !l.pagoEm).map(l => l.valor));
   const T = (k, l, n) => `<button data-act="tab" data-g="serv" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}${n != null ? ` (${n})` : ''}</button>`;

@@ -161,7 +161,7 @@ function cmpFichaHtml(lista){
     const pr = byId('processos', p.processoId), cliId = p.pessoaId || pr?.clienteId, np = pr ? nomesPolos(pr) : null, pc = pr ? poloCliente(pr) : '';
     const polo = k => pr ? [...(pc === k ? [pessoaNome(pr.clienteId) + ' (cliente)'] : []), ...(pr.partes || []).filter(x => x.polo === k).map(x => pessoaNome(x.pessoaId))].filter(Boolean).map(esc).join('<br>') : '';
     const quando = p.data ? `<b>${fmtD(p.data)}</b> (${new Date(p.data + 'T12:00').toLocaleDateString('pt-BR', {weekday:'long'})})${p.dataFim && p.dataFim !== p.data ? ' a ' + fmtD(p.dataFim) : ''}${horaTxt(p) ? ` · <b>${esc(horaTxt(p))}</b>` : ''}` : 'sem data';
-    const ua = pr ? db.andamentos.filter(a => a.processoId === pr.id && a.data).sort(byDateDesc('data'))[0] : null;
+    const ua = pr ? db.andamentos.filter(a => a.processoId === pr.id && a.data).sort(byAndDesc)[0] : null;
     const tests = pr && (ehAud(p) || p.tipo === 'Audiência') ? (pr.testemunhas || []).filter(t => !['Dispensada', 'Substituída'].includes(t.situacao)) : [];
     return `<section class="ficha">${cab}<h1>${esc(p.tipo || 'Compromisso')}${p.subtipo ? ' — ' + esc(p.subtipo) : ''}</h1><div class="sub">${esc(p.titulo || '')}</div>
       ${bloco('📅 Compromisso', L('Data / hora', quando) + L('Prazo fatal', p.dataFatal ? `<b>${fmtD(p.dataFatal)}</b>` : '') + L('Modalidade', esc(p.modalidade || '')) + L('Plataforma', esc(p.plataforma || ''))
