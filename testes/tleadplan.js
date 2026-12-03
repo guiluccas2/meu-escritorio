@@ -50,7 +50,7 @@ const p=await abrir({viewport:{width:1280,height:900}});
 const tit=()=>p.evaluate(()=>document.getElementById('modal').classList.contains('hidden')?'':document.getElementById('mTitle').textContent);
 // lead que já estava no sistema (cadastrado à mão)
 await p.evaluate(()=>{const l=upsert('leads',{nome:'Carlos Já Cadastrado',telefone:'(14) 99777-1111',status:'Aguardando cliente',origem:'Instagram'});window._carlos=l.id;});
-ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 12');
+ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 13');
 // 1) criar a planilha nova: colunas combinadas; já recebe os leads do sistema
 const pl=await p.evaluate(async()=>{const r=await lpCriar();return {id:r.id,cfg:lpCfg().id};});
 const C=cab(pl.id);ok(C.join('|')==='Data|Nome|Telefone / WhatsApp|Cidade / UF|Origem|Área|Motivo da procura|Observações|Etapa|Último contato|Próximo contato|Motivo da perda|No sistema|ID (não mexer)','colunas da planilha nova: '+C.join('|'));
@@ -174,10 +174,23 @@ ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].
  await p.evaluate(()=>{upsert('leads',{nome:'Outro Tema',status:'Em atendimento',assunto:'Usucapião extrajudicial',origem:'WhatsApp'});});await p.evaluate(()=>lpSync(true));await p.evaluate(()=>lpBuscar('manual'));
  ok(JSON.stringify([sm.regras,sm.val])===antes,'cores e listas do usuário intactas depois de buscar e atualizar');
  ok(linhas(minha.id).find(x=>x.Nome==='Outro Tema')?.Assunto==='Usucapião extrajudicial','lead do app com assunto fora da lista vai para a planilha');
- ok(await p.evaluate(()=>!lpEst().erro),'sem aviso de robô antigo');}
+ ok(await p.evaluate(()=>!lpEst().erro),'sem aviso de robô antigo');
+ // caso do usuário (dez/2026): linhas já na planilha (ligadas pelo ID) com o Assunto vazio — robô 13 completa só as células vazias
+ {const sh=minha.abas[0],C=cab(minha.id),iA=C.indexOf('Assunto'),iC=C.indexOf('Cidade/UF'),ln=n=>sh.d.findIndex(r=>r[1]===n);
+  const lAna=ln('Ana Pereira'),lCar=ln('Carlos Já Cadastrado');sh.d[lAna][iA]='';sh.d[lCar][iA]='';sh.d[lCar][iC]='Digitado pelo marketing';
+  // 1º com robô antigo (resposta sem “versao”): não completa e não guarda a assinatura (reenvia depois)
+  await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{if(c.leadsSync){const it=c.leadsSync.itens.map(x=>({...x,cad:{}}));const r=await window._lpo({leadsSync:{...c.leadsSync,itens:it}});delete r.versao;return r;}return window._lpo(c);};
+    upsert('leads',{id:db.leads.find(x=>x.nome==='Carlos Já Cadastrado').id,assunto:'Rescisão indireta'});db.meta.leadPlanEnv={};});
+  await p.evaluate(()=>lpSync(true));
+  ok(sh.d[lAna][iA]===''&&await p.evaluate(()=>/anterior à versão 13/.test(lpEst().syncErro||'')&&!Object.keys(db.meta.leadPlanEnv).length),'robô antigo: aviso e nada marcado como enviado');
+  await p.evaluate(()=>{lpRobo=window._lpo;});const rs=await p.evaluate(()=>lpSync(true));
+  ok(sh.d[lAna][iA]==='Aposentadoria negada'&&sh.d[lCar][iA]==='Rescisão indireta','robô 13 completou o Assunto vazio das linhas que já existiam ('+rs.enviados+' enviados)');
+  ok(sh.d[lCar][iC]==='Digitado pelo marketing','o que o marketing digitou não é apagado');
+  ok(await p.evaluate(()=>!lpEst().syncErro),'sem aviso depois de atualizar o robô');
+  const r4=await p.evaluate(()=>lpSync(true));ok(r4.enviados===0,'2ª atualização não reenvia nada');}}
 // robô anterior à 12 (a leitura não traz “versao”) → aviso para atualizar
 await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{const r=await window._lpo(c);if(c.leadsLer)delete r.versao;return r;};});await p.evaluate(()=>lpBuscar('auto'));
-ok(await p.evaluate(()=>/anterior à versão 12/.test(lpEst().erro||'')),'robô anterior à 12: aviso para atualizar');
+ok(await p.evaluate(()=>/anterior à versão 13/.test(lpEst().erro||'')),'robô anterior à 13: aviso para atualizar');
 await p.evaluate(()=>{lpRobo=window._lpo;});
 // 9b) “🔎 Onde está o meu robô?” (Publicações › Configurar): links diretos (robô 11) + e-mail para a conta onde o robô roda
 await p.evaluate(()=>A.monConfig());await p.waitForTimeout(250);await p.click('#roboOnde');await p.waitForTimeout(600);

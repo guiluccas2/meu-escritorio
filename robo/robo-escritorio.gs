@@ -12,6 +12,7 @@
  * Planilha de leads com o marketing (versão 11): cole este código, rode “autorizarPlanilhaLeads” (o Google pede a permissão
  *   de planilhas) e atualize a implantação (Implantar › Gerenciar implantações › lápis › Nova versão). O resto é feito pelo app (Leads › 📊 Planilha).
  *   Versão 12: a coluna “Assunto” vale como “Motivo da procura” (planilha montada pelo usuário). Basta colar o código e criar uma Nova versão.
+ *   Versão 13: nas linhas que já existem, as células de cadastro VAZIAS (Assunto, Cidade, Origem…) são completadas com o que está no app.
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -217,9 +218,9 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 12 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 13 });
   // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
-  if (p.acao === 'onde') return json_({ ok: true, versao: 12, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
+  if (p.acao === 'onde') return json_({ ok: true, versao: 13, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -227,7 +228,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 12, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 13, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -971,6 +972,7 @@ function buscar_(url, opt) {
 // A coluna “ID (não mexer)” liga a linha ao lead do app (fica oculta). As colunas são achadas pelo título: pode reordenar.
 const LEADS_COLS_ = ['Data', 'Nome', 'Telefone / WhatsApp', 'Cidade / UF', 'Origem', 'Área', 'Motivo da procura', 'Observações', 'Etapa', 'Último contato', 'Próximo contato', 'Motivo da perda', 'No sistema', 'ID (não mexer)'];
 // cada campo aceita mais de um título (o 1º que existir na planilha vale): a planilha do usuário usa “Assunto” no lugar de “Motivo da procura” (versão 12)
+const LEADS_CAD_ = ['data', 'nome', 'telefone', 'cidade', 'origem', 'area', 'motivo', 'obs'];   // colunas de cadastro (as outras são do sistema)
 const LEADS_CHAVE_ = { data: 'data', nome: 'nome', telefone: 'telefone', cidade: 'cidade', origem: 'origem', area: 'area', motivo: ['motivo da procura', 'assunto'], obs: 'observacoes',
   etapa: 'etapa', ultimo: 'ultimo contato', proximo: 'proximo contato', perda: 'motivo da perda', nosis: 'no sistema', id: 'id' };
 /** Rode UMA vez (versão 11) para permitir que o robô leia e atualize a planilha de leads. */
@@ -1058,7 +1060,7 @@ function leadsLer_(o) {
   const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
   for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
     out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
-  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 12, colunas: Object.keys(m) };
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 13, colunas: Object.keys(m) };
 }
 // grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
 function leadsSync_(o) {
@@ -1068,14 +1070,17 @@ function leadsSync_(o) {
     const v = sh.getRange(1, 1, last, lc).getValues(), m = leadsMapa_(v[0].map(String));
     if (m.nome == null || m.id == null) return { ok: false, erro: 'a planilha precisa das colunas “Nome” e “ID (não mexer)” na primeira linha' };
     const n0 = v.length, porId = {}; for (let i = 1; i < v.length; i++) { const id = String(v[i][m.id] || '').trim(); if (id) (porId[id] = porId[id] || []).push(i); }
-    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [];
+    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [], vazias = {};
     (o.itens || []).slice(0, 600).forEach(it => {
       // linha vinda da planilha (ainda sem ID, mesmo nome) entra junto: é a linha que o app acabou de importar/ligar. Mesmo lead em 2 linhas: atualiza as duas.
       const alvo = (porId[it.id] || []).slice();
       if (it.linha && it.linha - 1 < v.length && !String(v[it.linha - 1][m.id] || '').trim() && leadsNorm_(v[it.linha - 1][m.nome]) === leadsNorm_(it.linhaNome || (it.cad && it.cad.nome))) alvo.push(it.linha - 1);
       if (!alvo.length) { const r = new Array(lc).fill(''), c = it.cad || {};
-        ['data', 'nome', 'telefone', 'cidade', 'origem', 'area', 'motivo', 'obs'].forEach(k => { if (m[k] != null) r[m[k]] = c[k] || ''; });
+        LEADS_CAD_.forEach(k => { if (m[k] != null) r[m[k]] = c[k] || ''; });
         v.push(r); alvo.push(v.length - 1); tocadas[v.length - 1] = 'nova'; }
+      // linhas que já existiam: completa só as células de cadastro VAZIAS (nunca apaga o que alguém digitou) — versão 13
+      alvo.forEach(i => { if (i >= n0 || !it.cad) return; LEADS_CAD_.forEach(k => { const x = String(it.cad[k] || '').trim();
+        if (m[k] != null && x && String(v[i][m[k]] == null ? '' : v[i][m[k]]).trim() === '') { v[i][m[k]] = x; (vazias[k] = vazias[k] || {})[i] = x; } }); });
       alvo.forEach(i => { const r = v[i], put = (k, x) => { if (m[k] != null && x !== undefined) r[m[k]] = x == null ? '' : x; };
         put('etapa', it.etapa); put('ultimo', it.ultimo); put('proximo', it.proximo); put('perda', it.perda); put('id', it.id);
         if (m.nosis != null && !String(r[m.nosis] || '').trim()) r[m.nosis] = '✔ ' + hoje;
@@ -1085,11 +1090,16 @@ function leadsSync_(o) {
     // grava: colunas de acompanhamento inteiras (não mexe no que o marketing digita) + cadastro só das linhas novas
     const ac = ['etapa', 'ultimo', 'proximo', 'perda', 'nosis', 'id'].filter(k => m[k] != null);
     if (n0 > 1) ac.forEach(k => sh.getRange(2, m[k] + 1, n0 - 1, 1).setValues(v.slice(1, n0).map(r => [r[m[k]]])));
+    // cadastro vazio completado: relê a coluna na hora e só escreve onde ainda está vazio (se alguém digitou nesse meio-tempo, vale o que foi digitado)
+    let completadas = 0;
+    Object.keys(vazias).forEach(k => { if (n0 < 2) return; const rg = sh.getRange(2, m[k] + 1, n0 - 1, 1), atual = rg.getValues(); let mudou = false;
+      Object.keys(vazias[k]).forEach(i => { const c = atual[i - 1]; if (c && String(c[0] == null ? '' : c[0]).trim() === '') { c[0] = vazias[k][i]; mudou = true; completadas++; } });
+      if (mudou) rg.setValues(atual); });
     if (v.length > n0) {   // linhas novas: um bloco só, na 1ª linha livre AGORA (se alguém digitou uma linha enquanto isso, não escreve por cima)
       const ini = Math.max(sh.getLastRow(), n0) + 1, n = v.length - n0;
       if (ini + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), ini + n - 1 - sh.getMaxRows());
       sh.getRange(ini, 1, n, lc).setValues(v.slice(n0)); }
-    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length };
+    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, versao: 13 };
   } finally { lock.releaseLock(); }
 }
 // lê uma planilha inteira (ex.: a planilha antiga do marketing, para a importação única): títulos + linhas, como aparecem na tela

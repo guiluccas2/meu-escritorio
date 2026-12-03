@@ -13,7 +13,7 @@
      só com db.meta.leadPlan.corSistema = true o robô refaz as cores/listas (lpEstilo). O título “Assunto” vale como “Motivo da procura” (robô ≥ 12).
    Configuração em db.meta.leadPlan {id, url, nome, criadaEm, antigaEm, corSistema}; o que já foi enviado em db.meta.leadPlanEnv {leadId: assinatura}.
    Situação da última busca (só deste aparelho): localStorage escritorio_leadplan. */
-const LP_VER = 12;
+const LP_VER = 13;   // 12: “Assunto” = “Motivo da procura” · 13: completa as células de cadastro vazias das linhas que já existem
 const lpCorPropria = () => lpCfg().corSistema !== true;   // padrão: manter as cores e listas da planilha
 const lpCfg = () => db.meta.leadPlan || {};
 const setLpCfg = o => { db.meta.leadPlan = {...lpCfg(), ...o}; save(); };
@@ -61,7 +61,7 @@ async function lpBuscar(motivo){
     if(novos || ligados){ save(); await lpSync(true); }
     setLpEst({ult:Date.now(), erro:'', novos, ligados, nomePlan:r.nome || ''});
     try{ await lpEstilo(); }catch(e){}   // 1ª vez com o robô novo (ou lista mudou): aplica as cores na planilha
-    if(!r.versao) setLpEst({erro:`o robô é anterior à versão ${LP_VER}: a coluna “Assunto” não é lida — cole o código novo no Apps Script e crie uma Nova versão da implantação`});
+    if((r.versao || 0) < LP_VER) setLpEst({erro:`o robô é anterior à versão ${LP_VER}: a coluna “Assunto” e os dados das linhas que já estavam na planilha não são preenchidos — cole o código novo no Apps Script e crie uma Nova versão da implantação`});
     if(r.temId === false) setLpEst({erro:'a planilha não tem a coluna “ID (não mexer)” — sem ela o sistema não marca as linhas importadas'});
   }catch(e){ erro = /fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message; setLpEst({ult:Date.now(), erro}); }
   finally{ lpBusy = false; }
@@ -87,14 +87,16 @@ async function lpSync(agora){
   const c = lpCfg(); if(!c.id) return {enviados:0};
   if(lpSyncRod){ if(!agora) return lpSyncRod; await lpSyncRod; }
   lpSyncRod = (async () => {
-    const env = db.meta.leadPlanEnv || {}, assina = it => JSON.stringify([it.etapa, it.ultimo, it.proximo, it.perda, it.cad.nome]);
+    const env = db.meta.leadPlanEnv || {}, assina = it => JSON.stringify([it.etapa, it.ultimo, it.proximo, it.perda, it.cad]);   // cadastro junto: dado novo no app completa a célula vazia da planilha
     const pend = lpItens().filter(it => { const l = byId('leads', it.id); return l && (l.planId !== c.id || l.planLinha || env[it.id] !== assina(it)); });
-    let enviados = 0;
+    let enviados = 0, velho = false;
     try{
       for(let i = 0; i < pend.length; i += 300){ const lote = pend.slice(i, i + 300), r = await lpRobo({leadsSync:{id:c.id, itens:lote}});
-        const ok = new Set((r.linhas || []).map(x => x.id));
-        lote.forEach(it => { if(!ok.has(it.id)) return; const l = byId('leads', it.id); if(l){ l.planId = c.id; delete l.planLinha; delete l.planLinhaNome; } env[it.id] = assina(it); enviados++; }); }
-      db.meta.leadPlanEnv = env; if(enviados) save(); setLpEst({syncEm:Date.now(), syncErro:''});
+        const ok = new Set((r.linhas || []).map(x => x.id)), antigo = (r.versao || 0) < LP_VER; if(antigo) velho = true;
+        // robô antigo não completa o cadastro das linhas que já existem: não guarda a assinatura, para reenviar quando o robô for atualizado
+        lote.forEach(it => { if(!ok.has(it.id)) return; const l = byId('leads', it.id); if(l){ l.planId = c.id; delete l.planLinha; delete l.planLinhaNome; } if(!antigo) env[it.id] = assina(it); enviados++; }); }
+      db.meta.leadPlanEnv = env; if(enviados) save();
+      setLpEst({syncEm:Date.now(), syncErro:velho ? `robô anterior à versão ${LP_VER}: Assunto e outras células vazias das linhas que já existem não são completadas — atualize o robô e toque em “🔄 Atualizar a planilha agora”` : ''});
       try{ await lpEstilo(); }catch(e){ setLpEst({syncErro:'cores da planilha: ' + e.message}); }   // lista nova (origem, assunto, motivo…) → refaz as cores
     }catch(e){ setLpEst({syncEm:Date.now(), syncErro:/fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message}); }
     return {enviados};
