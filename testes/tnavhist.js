@@ -1,0 +1,33 @@
+// Histórico completo pelo navegador (aba Andamentos do processo): instruções e tela de retorno só daquele processo, não de todos os processos do advogado
+const {chromium}=require('playwright');const path=require('path');const ERR=[];
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1366,height:1000}});
+await ctx.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());
+await p.goto('file://'+path.resolve(__dirname,'..','index.html'));await p.waitForTimeout(700);
+const r=await p.evaluate(async()=>{const c=upsert('pessoas',{nome:'Cliente Teste',tipo:'Cliente',pasta:'P0001'});
+  const a=upsert('processos',{numero:'0011859-48.2026.5.15.0005',pessoaId:c.id,status:'Ativo'}),b=upsert('processos',{numero:'1002345-12.2025.8.26.0100',pessoaId:c.id,status:'Ativo'});save();
+  let copiado='';navigator.clipboard.writeText=t=>{copiado=t;return Promise.resolve();};
+  go('#/processo/'+a.id);await new Promise(r=>setTimeout(r,200));
+  document.querySelector('[data-act="tab"][data-tab="and"]')?.click();await new Promise(r=>setTimeout(r,200));
+  const bt=document.querySelector('#view [data-act="navHist"]');if(bt)bt.click();else A.navHist({id:a.id});await new Promise(r=>setTimeout(r,200));
+  go('#/navegador/'+a.id);await new Promise(r=>setTimeout(r,200));
+  const tela=document.getElementById('view').textContent,pre=document.querySelector('.navPre')?.textContent||'';
+  document.getElementById('navIn').value=['{"numero":"0011859-48.2026.5.15.0005","data":"2026-11-12","descricao":"Juntada de petição"}','{"numero":"1002345-12.2025.8.26.0100","data":"2026-11-12","descricao":"Conclusos"}'].join('\n');
+  A.navCarregar();await new Promise(r=>setTimeout(r,200));
+  const mon=db.monitor.filter(m=>m.fonte==='Tribunal').map(m=>m.processoId);
+  go('#/navegador');await new Promise(r=>setTimeout(r,200));const geral=document.querySelector('.navPre')?.textContent||'';
+  return {a:a.id,b:b.id,botao:!!bt,copiado,tela,pre,mon,geral,res:document.getElementById('navRes')?.textContent||''};});
+if(!r.botao)ERR.push('sem botão na aba Andamentos');
+if(!r.copiado.includes('0011859-48.2026.5.15.0005'))ERR.push('instruções sem o processo');
+if(r.copiado.includes('1002345-12.2025.8.26.0100'))ERR.push('instruções trazem outro processo');
+if(!/ÚNICO PROCESSO/.test(r.copiado)||!/SOMENTE o processo/.test(r.copiado))ERR.push('instruções não dizem que é um processo só');
+if(!r.copiado.includes('#/navegador/'+r.a))ERR.push('endereço de retorno não é a tela do processo');
+if(r.tela.includes('1002345-12.2025.8.26.0100')||r.tela.includes('Processos desta rodada'))ERR.push('tela do processo mostra a lista geral');
+if(r.pre.includes('1002345'))ERR.push('instruções da tela trazem outro processo');
+if(JSON.stringify(r.mon)!==JSON.stringify([r.a]))ERR.push('carregou movimentação de outro processo: '+JSON.stringify(r.mon));
+if(!r.geral.includes('1002345-12.2025.8.26.0100')||/ÚNICO PROCESSO/.test(r.geral))ERR.push('rodada geral mudou');
+// celular
+await p.setViewportSize({width:390,height:800});await p.evaluate(id=>go('#/navegador/'+id),r.a);await p.waitForTimeout(300);
+const larg=await p.evaluate(()=>document.documentElement.scrollWidth);if(larg>392)ERR.push('não cabe em 390 px: '+larg);
+if(errs.length)ERR.push('erros: '+errs.join(' | '));
+console.log('ERROS',JSON.stringify(ERR));await b.close();})();

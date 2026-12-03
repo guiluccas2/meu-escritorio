@@ -38,11 +38,13 @@ function navSelecionados(){
 }
 // lista: processos desta rodada (padrão: a seleção da tela); completo: pede TODO o histórico desde o início do processo
 function navInstrucoes(lista, completo){
-  const sel = lista || navSelecionados(), appUrl = location.origin + location.pathname + '#/navegador';
+  const sel = lista || navSelecionados(), unico = !!(completo && lista && sel.length === 1);
+  // histórico de UM processo (aba Andamentos): a tela de retorno mostra só ele, para o Claude não seguir a lista geral
+  const appUrl = location.origin + location.pathname + '#/navegador' + (unico ? '/' + encodeURIComponent(sel[0].p.id) : '');
   const linhas = sel.map((x, i) => `${i + 1}) ${mascaraCnj(x.p.numero)} | ${x.t.sigla}${x.t.sistema ? ' – ' + x.t.sistema : ''} | ${completo || !navDesde(x.p) ? 'TODO O HISTÓRICO, desde o início do processo (1ª consulta)' : 'movimentações desde ' + fmtD(navDesde(x.p))} | ${x.p.link || x.t.link || 'use a busca por número do processo no sistema do tribunal'}${x.t.como ? ' (' + x.t.como + ')' : ''}`).join('\n');
-  return `TAREFA – ATUALIZAR ANDAMENTOS NOS SITES DOS TRIBUNAIS (SOMENTE LEITURA)
+  return `${unico ? `TAREFA – HISTÓRICO COMPLETO DE UM ÚNICO PROCESSO (${mascaraCnj(sel[0].p.numero)}) NO SITE DO TRIBUNAL (SOMENTE LEITURA)` : 'TAREFA – ATUALIZAR ANDAMENTOS NOS SITES DOS TRIBUNAIS (SOMENTE LEITURA)'}
 Sou advogado e já estou logado com o meu certificado digital nos sistemas dos tribunais neste Chrome. Escreva em português do Brasil.
-
+${unico ? `\nATENÇÃO: consulte SOMENTE o processo ${mascaraCnj(sel[0].p.numero)}. Não consulte nenhum outro processo, mesmo que o Meu Escritório ou o site do tribunal mostre outros (listas, rodadas, botões "Copiar instruções"). Ignore essas listas.\n` : ''}
 REGRAS (obrigatórias)
 - Somente leitura. Nunca peticione, nunca protocole, nunca clique em "tomar ciência", "dar ciência", "confirmar recebimento", "abrir intimação/expediente/citação", nem em nada que registre ciência ou altere o processo.
 - Não entre nas áreas de Intimações, Expedientes, Citações, Comunicações ou Painel de pendências. Use só a consulta do processo (dados e lista de movimentações).
@@ -53,7 +55,7 @@ REGRAS (obrigatórias)
 - Não baixe arquivos. Para ler o texto de um ato, use só a visualização do documento na própria página do processo/autos (linha do tempo ou movimentações), nunca pela área de Expedientes/Intimações.
 - Não altere nada no Meu Escritório além de colar o resultado no campo indicado abaixo.
 
-PROCESSOS (${sel.length}) — número | tribunal/sistema | buscar a partir de | link sugerido
+${unico ? 'PROCESSO (somente este)' : `PROCESSOS (${sel.length})`} — número | tribunal/sistema | buscar a partir de | link sugerido
 ${linhas}
 Se o link não abrir o processo, use a busca por número na consulta do próprio sistema.
 
@@ -71,20 +73,21 @@ ENTREGAR O RESULTADO
    (cada movimentação em UMA linha; quebras de linha do texto viram \n)
    Processo sem movimentação nova: {"numero":"...","nada":true}
    Processo com problema (não encontrado, sem acesso, captcha, erro): {"numero":"...","erro":"motivo"}
-3. Clique em "Carregar movimentações" e me diga quantas foram carregadas e quais processos tiveram problema.
-Para não perder o trabalho, carregue em partes: a cada 5 processos consultados (os textos completos ocupam espaço), cole e carregue o que já tiver.`;
+3. Clique em "Carregar movimentações" e me diga quantas foram carregadas${unico ? ' e se houve problema.\nTerminado este processo, a tarefa acabou: não consulte outros.' : ` e quais processos tiveram problema.
+Para não perder o trabalho, carregue em partes: a cada 5 processos consultados (os textos completos ocupam espaço), cole e carregue o que já tiver.`}`;
 }
-function navImportar(txt){
+function navImportar(txt, soId){ // soId: tela de um único processo — linhas de outros processos são ignoradas
   let objs = [];
   const t = String(txt || '').trim(); if(!t) return {erro:'Cole o resultado da consulta no campo.'};
   try{ const j = JSON.parse(t); objs = Array.isArray(j) ? j : [j]; }
   catch(e){ t.split(/\n+/).forEach(l => { const s = l.trim().replace(/,$/, ''); if(!s.startsWith('{')) return; try{ objs.push(JSON.parse(s)); }catch(x){} }); }
   if(!objs.length) return {erro:'Não encontrei linhas no formato esperado ({"numero": …}).'};
-  const ex = new Set(db.monitor.map(m => m.id)), r = {novos:0, repetidos:0, semProc:[], problemas:[], consultados:new Set()}, hoje = today();
+  const ex = new Set(db.monitor.map(m => m.id)), r = {novos:0, repetidos:0, semProc:[], problemas:[], outros:new Set(), consultados:new Set()}, hoje = today();
   const ult = {...navUlt()};
   objs.forEach(o => {
     const pr = procPorNumero(o.numero || ''); const dg = digits(o.numero || '');
     if(!pr){ if(dg) r.semProc.push(o.numero); return; }
+    if(soId && pr.id !== soId){ r.outros.add(mascaraCnj(dg)); return; }
     if(o.erro){ r.problemas.push(`${mascaraCnj(dg)}: ${o.erro}`); return; }
     r.consultados.add(dg); ult[dg] = hoje;
     if(o.nada || !o.descricao) return;
@@ -103,7 +106,23 @@ function navImportar(txt){
   db.meta.navUlt = ult; setNavCfg({ultRodada:Date.now()}); save();
   return r;
 }
-VIEWS.navegador = () => {
+// #/navegador/<id do processo>: histórico completo de UM processo (botão da aba Andamentos) — sem a lista geral da rodada
+function navUmHtml(p){
+  const t = navTribunal(p), ult = navUlt()[digits(p.numero)] || '', c = navCfg();
+  return `<h1>🌐 Histórico completo pelo navegador<span class="sp"></span><a class="btn" href="#/processo/${esc(p.id)}">← Processo</a></h1>
+  <div class="card"><h2>1. Somente este processo</h2>
+    <p><a href="#/processo/${esc(p.id)}"><b>${esc(procLabel(p))}</b></a> · ${esc(mascaraCnj(p.numero))} · ${esc(t.sigla)}${t.sistema ? ` <span class="muted small">${esc(t.sistema)}</span>` : ''}</p>
+    <p class="small muted">Última consulta pelo navegador: ${ult ? fmtD(ult) : 'nunca'}. As instruções pedem <b>todas</b> as movimentações deste processo, desde o início, e nenhum outro processo.</p>
+    <div class="toolbar" style="margin:10px 0 0"><button class="btn primary" data-act="navHist" data-id="${esc(p.id)}">📋 Copiar instruções deste processo</button>
+      <details style="flex-basis:100%"><summary class="small">ver as instruções</summary><pre class="navPre">${esc(navInstrucoes([{p, t, ult:''}], true))}</pre></details></div></div>
+  <div class="card"><h2>2. Resultado da consulta</h2>
+    <p class="small muted" style="margin-top:0">O Claude cola aqui uma linha por movimentação deste processo. Você também pode colar à mão.</p>
+    <textarea id="navIn" rows="7" placeholder='{"numero":"${esc(mascaraCnj(p.numero))}","data":"2026-11-12","hora":"14:30","descricao":"Juntada de petição"}'></textarea>
+    <div class="toolbar" style="margin:8px 0 0"><button class="btn primary" data-act="navCarregar">⬇️ Carregar movimentações</button><span id="navRes" class="small">${c.ultRodada ? 'Última rodada: ' + new Date(c.ultRodada).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : ''}</span></div></div>`;
+}
+VIEWS.navegador = arg => {
+  const pUm = arg ? byId('processos', arg) : null;
+  if(pUm && digits(pUm.numero).length === 20) return navUmHtml(pUm);
   const c = navCfg(), cand = navCandidatos(), tribs = [...new Set(cand.map(x => x.t.sigla))].sort(), selT = c.tribs || tribs, sel = navSelecionados();
   return `<h1>🌐 Atualizar andamentos pelo navegador<span class="sp"></span><a class="btn" href="#/publicacoes">← Publicações</a></h1>
   <div class="card"><h2>Como funciona</h2>
@@ -142,10 +161,10 @@ Object.assign(A, {
   navCopiar: () => { const t = navInstrucoes();
     (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toast('📋 Instruções copiadas — cole no Claude no Chrome')).catch(() => { const d = document.querySelector('.navPre'); d?.closest('details')?.setAttribute('open', ''); toast('Não foi possível copiar sozinho: selecione o texto em “ver as instruções” e copie'); }); },
   navCarregar: () => {
-    const r = navImportar(document.getElementById('navIn').value), out = document.getElementById('navRes');
+    const um = (location.hash.match(/^#\/navegador\/(.+)$/) || [])[1], r = navImportar(document.getElementById('navIn').value, um ? decodeURIComponent(um) : ''), out = document.getElementById('navRes');
     if(r.erro){ toast(r.erro); if(out) out.textContent = r.erro; return; }
     const msg = `✅ ${r.novos} movimentação(ões) nova(s) · ${r.consultados.size} processo(s) consultado(s)` + (r.repetidos ? ` · ${r.repetidos} já registrada(s)` : '')
-      + (r.problemas.length ? ` · ⚠️ problemas: ${r.problemas.join('; ')}` : '') + (r.semProc.length ? ` · não cadastrados: ${r.semProc.join(', ')}` : '');
+      + (r.problemas.length ? ` · ⚠️ problemas: ${r.problemas.join('; ')}` : '') + (r.outros.size ? ` · ignorados (outros processos): ${[...r.outros].join(', ')}` : '') + (r.semProc.length ? ` · não cadastrados: ${r.semProc.join(', ')}` : '');
     toast(`✅ ${r.novos} movimentação(ões) nova(s) carregada(s)`);
     render(); const o = document.getElementById('navRes'); if(o) o.innerHTML = esc(msg) + (r.novos ? ' — <a href="#/publicacoes" data-act="tab" data-g="mon" data-tab="mov">ver em Movimentações ›</a>' : '');
   },
