@@ -14,9 +14,14 @@ class Rg{constructor(sh,r,c,nr=1,nc=1){Object.assign(this,{sh,r,c,nr,nc});}
 for(const k of ['setFontWeight','setBackground','setFontColor','setWrap','setVerticalAlignment','setHorizontalAlignment','setNumberFormat','setNote'])Rg.prototype[k]=function(){return this;};
 Rg.prototype.setDataValidation=function(v){(this.sh.val=this.sh.val||{})[this.c]=v;return this;};
 // validação como o Google: lista com “rejeitar entrada” (inv===false) recusa valor fora dela — a escrita inteira falha
-Rg.prototype.getDataValidations=function(){const v=(this.sh.val||{})[this.c];const r=v&&v.lista?{getAllowInvalid:()=>v.inv!==false,getCriteriaType:()=>'VALUE_IN_LIST',getCriteriaValues:()=>[v.lista,true]}:null;return Array.from({length:this.nr},()=>Array.from({length:this.nc},()=>r));};
+let VAL_CEGA=false;   // simula o robô sem conseguir ler a regra (só o flush acusa)
+Rg.prototype.getDataValidations=function(){const v=VAL_CEGA?null:(this.sh.val||{})[this.c];const r=v&&v.lista?{getAllowInvalid:()=>v.inv!==false,getCriteriaType:()=>({toString:()=>'Enum DataValidationCriteria'}),getCriteriaValues:()=>[v.lista,true]}:null;return Array.from({length:this.nr},()=>Array.from({length:this.nc},()=>r));};
 Rg.prototype.getRow=function(){return this.r;};Rg.prototype.getColumn=function(){return this.c;};Rg.prototype.getCell=function(i,j){return new Rg(this.sh,this.r+i-1,this.c+j-1);};
-{const sv=Rg.prototype.setValues;Rg.prototype.setValues=function(a){a.forEach((row,i)=>row.forEach((x,j)=>{const v=(this.sh.val||{})[this.c+j];if(v&&v.lista&&v.inv===false&&String(x??'')!==''&&!v.lista.includes(String(x)))throw new Error(`Os dados inseridos na célula ${String.fromCharCode(64+this.c+j)}${this.r+i} violam o respectivo conjunto de regras de validação de dados.`);}));return sv.call(this,a);};}
+// gravação como no Google: fica pendente e a validação só é conferida no flush (ou na próxima leitura); a escrita recusada é desfeita e o erro sobe ali
+const PEND=[];const FLUSH=()=>{while(PEND.length){const q=PEND.shift();try{q.chk();}catch(e){q.undo();PEND.length=0;throw e;}}};
+{const sv=Rg.prototype.setValues,gv=Rg.prototype.getValues;Rg.prototype._raw=gv;Rg.prototype.getValues=function(){FLUSH();return gv.call(this);};
+ Rg.prototype.setValues=function(a){const me=this,old=gv.call(this);sv.call(this,a);PEND.push({chk:()=>me._chk(a),undo:()=>sv.call(me,old)});return this;};
+ Rg.prototype._chk=function(a){a.forEach((row,i)=>row.forEach((x,j)=>{const v=(this.sh.val||{})[this.c+j];if(v&&v.lista&&v.inv===false&&String(x??'')!==''&&!v.lista.includes(String(x)))throw new Error(`Os dados inseridos na célula ${String.fromCharCode(64+this.c+j)}${this.r+i} violam o respectivo conjunto de regras de validação de dados.`);}));};}
 class Sh{constructor(n){this.n=n;this.d=[];this.maxR=1000;this.maxC=26;}
   getName(){return this.n;} setName(n){this.n=n;} getRange(r,c,nr,nc){return new Rg(this,r,c,nr,nc);}
   getLastRow(){let n=this.d.length;while(n>0&&(this.d[n-1]||[]).every(v=>v===''||v==null))n--;return n;}
@@ -34,10 +39,10 @@ const ctx={console,Logger:{log(){}},Date,
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   ContentService:{createTextOutput:t=>({getContent:()=>t,setMimeType(){return this;}}),MimeType:{JSON:'json',JAVASCRIPT:'js'}},
   ScriptApp:{getScriptId:()=>'ID_DO_SCRIPT'},Session:{getEffectiveUser:()=>({getEmail:()=>'conta@robo.test'})},MailApp:{getRemainingDailyQuota:()=>100,sendEmail:o=>MAILS.push(o)},
-  SpreadsheetApp:{create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>{const v={};const b={requireValueInList:l=>{v.lista=l;return b;},requireDate:()=>b,setAllowInvalid:x=>{v.inv=x;return b;},setHelpText:()=>b,build:()=>v};return b;},
+  SpreadsheetApp:{flush:()=>FLUSH(),create:n=>new Ss(n),openById:id=>{if(!PLAN[id])throw new Error('planilha não encontrada');return PLAN[id];},getActive:()=>ativa,newDataValidation:()=>{const v={};const b={requireValueInList:l=>{v.lista=l;return b;},requireDate:()=>b,setAllowInvalid:x=>{v.inv=x;return b;},setHelpText:()=>b,build:()=>v};return b;},
     newConditionalFormatRule:()=>{const r={};const b={whenTextEqualTo:t=>{r.t=t;return b;},setBackground:c=>{r.bg=c;return b;},setFontColor:c=>{r.fg=c;return b;},setRanges:a=>{r.col=a[0].c;return b;},build:()=>r};return b;}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(__dirname+'/../robo/robo-escritorio.gs','utf8'),ctx);
-const robo=corpoTxt=>{const c=JSON.parse(corpoTxt);const o=c._get?vm.runInContext('doGet0_',ctx)({parameter:{...c,token:'tk'}}):vm.runInContext('doPost0_',ctx)({postData:{contents:JSON.stringify({...c,token:'tk'})}});return o.getContent();};
+const robo=corpoTxt=>{const c=JSON.parse(corpoTxt);try{const r=robo0(c);FLUSH();return r;}catch(e){PEND.length=0;return JSON.stringify({ok:false,erro:e.message});}};const robo0=c=>{const o=c._get?vm.runInContext('doGet0_',ctx)({parameter:{...c,token:'tk'}}):vm.runInContext('doPost0_',ctx)({postData:{contents:JSON.stringify({...c,token:'tk'})}});return o.getContent();};
 // helpers da planilha: linha por título, como o marketing preencheria
 const cab=id=>PLAN[id].abas[0].d[0];
 const addLinha=(id,o)=>{const sh=PLAN[id].abas[0],c=cab(id),r=c.map(h=>o[h]??'');sh.d[sh.getLastRow()]=r;return sh.getLastRow();};
@@ -54,7 +59,7 @@ const p=await abrir({viewport:{width:1280,height:900}});
 const tit=()=>p.evaluate(()=>document.getElementById('modal').classList.contains('hidden')?'':document.getElementById('mTitle').textContent);
 // lead que já estava no sistema (cadastrado à mão)
 await p.evaluate(()=>{const l=upsert('leads',{nome:'Carlos Já Cadastrado',telefone:'(14) 99777-1111',status:'Aguardando cliente',origem:'Instagram'});window._carlos=l.id;});
-ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 14');
+ok(await p.evaluate(()=>lpVersaoOk()),'robô simulado responde versão 15');
 // 1) criar a planilha nova: colunas combinadas; já recebe os leads do sistema
 const pl=await p.evaluate(async()=>{const r=await lpCriar();return {id:r.id,cfg:lpCfg().id};});
 const C=cab(pl.id);ok(C.join('|')==='Data|Nome|Telefone / WhatsApp|Cidade / UF|Origem|Área|Motivo da procura|Observações|Etapa|Último contato|Próximo contato|Motivo da perda|No sistema|ID (não mexer)','colunas da planilha nova: '+C.join('|'));
@@ -186,7 +191,7 @@ ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].
   await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{if(c.leadsSync){const it=c.leadsSync.itens.map(x=>({...x,cad:{}}));const r=await window._lpo({leadsSync:{...c.leadsSync,itens:it}});delete r.versao;return r;}return window._lpo(c);};
     upsert('leads',{id:db.leads.find(x=>x.nome==='Carlos Já Cadastrado').id,assunto:'Rescisão indireta'});db.meta.leadPlanEnv={};});
   await p.evaluate(()=>lpSync(true));
-  ok(sh.d[lAna][iA]===''&&await p.evaluate(()=>/anterior à versão 14/.test(lpEst().syncErro||'')&&!Object.keys(db.meta.leadPlanEnv).length),'robô antigo: aviso e nada marcado como enviado');
+  ok(sh.d[lAna][iA]===''&&await p.evaluate(()=>/anterior à versão 15/.test(lpEst().syncErro||'')&&!Object.keys(db.meta.leadPlanEnv).length),'robô antigo: aviso e nada marcado como enviado');
   await p.evaluate(()=>{lpRobo=window._lpo;});const rs=await p.evaluate(()=>lpSync(true));
   ok(sh.d[lAna][iA]==='Aposentadoria negada'&&sh.d[lCar][iA]==='Rescisão indireta','robô 13 completou o Assunto vazio das linhas que já existiam ('+rs.enviados+' enviados)');
   ok(sh.d[lCar][iC]==='Digitado pelo marketing','o que o marketing digitou não é apagado');
@@ -212,14 +217,19 @@ ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].
   ok(linhas(minha.id).find(x=>x.Nome==='Lia Vida Toda').Assunto==='Revisão da vida toda'&&!await p.evaluate(()=>lpEst().syncAviso),'opção acrescentada na planilha: Assunto completado e aviso some');
   // valor antigo fora da lista (gravado antes de a lista rejeitar) nunca é apagado ao completar outra célula
   ok(linhas(minha.id).find(x=>x.Nome==='Ana Pereira').Assunto==='Aposentadoria negada'&&linhas(minha.id).some(x=>x.Assunto==='Usucapião'),'valores que já estavam na planilha não são apagados');
+  // regra que o robô não consegue ler: o flush acusa e ele grava célula a célula, sem travar e sem apagar
+  VAL_CEGA=true;await p.evaluate(()=>{upsert('leads',{nome:'Zeca Cego',status:'Em atendimento',assunto:'Assunto sem opção'});upsert('leads',{id:db.leads.find(x=>x.nome==='Joana Da Minha').id,status:'Aguardando cliente'});});
+  await p.evaluate(()=>lpSync(true,true));M=linhas(minha.id);
+  ok(!await p.evaluate(()=>lpEst().syncErro)&&M.find(x=>x.Nome==='Joana Da Minha').Etapa==='Aguardando cliente'&&M.find(x=>x.Nome==='Zeca Cego')&&M.find(x=>x.Nome==='Zeca Cego').Assunto===''&&/Assunto sem opção/.test(await p.evaluate(()=>lpEst().syncAviso||'')),'validação só acusada no flush: não trava, linha criada, valor avisado '+await p.evaluate(()=>lpEst().syncErro||''));
+  ok(M.find(x=>x.Nome==='Ana Pereira').Assunto==='Aposentadoria negada','nada apagado');VAL_CEGA=false;
   // rede de segurança: validação desconhecida recusa só a célula, não a atualização
   sm.val[8]={lista:['Só esta'],inv:false};const r7=await p.evaluate(()=>lpSync(true,true));
-  ok(!await p.evaluate(()=>lpEst().syncErro)&&/Etapa/.test(await p.evaluate(()=>lpEst().syncAviso||''))&&linhas(minha.id).find(x=>x.Nome==='Joana Da Minha').Etapa==='Proposta enviada','etapa fora da lista: avisa, não trava e não apaga');delete sm.val[8];await p.evaluate(()=>lpSync(true,true));
+  ok(!await p.evaluate(()=>lpEst().syncErro)&&/Etapa/.test(await p.evaluate(()=>lpEst().syncAviso||''))&&linhas(minha.id).find(x=>x.Nome==='Joana Da Minha').Etapa==='Aguardando cliente','etapa fora da lista: avisa, não trava e não apaga');delete sm.val[8];await p.evaluate(()=>lpSync(true,true));
   await p.evaluate(()=>closeModal());
   const iA0=C[iA];C[iA]='Tema';await p.evaluate(()=>lpBuscar('auto'));ok(await p.evaluate(()=>/não tem a coluna “Assunto”/.test(lpEst().erro||'')),'sem coluna Assunto: aviso');C[iA]=iA0;await p.evaluate(()=>lpBuscar('auto'));}}
 // robô anterior à 12 (a leitura não traz “versao”) → aviso para atualizar
 await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{const r=await window._lpo(c);if(c.leadsLer)delete r.versao;return r;};});await p.evaluate(()=>lpBuscar('auto'));
-ok(await p.evaluate(()=>/anterior à versão 14/.test(lpEst().erro||'')),'robô anterior à 14: aviso para atualizar');
+ok(await p.evaluate(()=>/anterior à versão 15/.test(lpEst().erro||'')),'robô anterior à 15: aviso para atualizar');
 await p.evaluate(()=>{lpRobo=window._lpo;});
 // 9b) “🔎 Onde está o meu robô?” (Publicações › Configurar): links diretos (robô 11) + e-mail para a conta onde o robô roda
 await p.evaluate(()=>A.monConfig());await p.waitForTimeout(250);await p.click('#roboOnde');await p.waitForTimeout(600);

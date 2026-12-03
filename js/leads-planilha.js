@@ -13,7 +13,7 @@
      só com db.meta.leadPlan.corSistema = true o robô refaz as cores/listas (lpEstilo). O título “Assunto” vale como “Motivo da procura” (robô ≥ 12).
    Configuração em db.meta.leadPlan {id, url, nome, criadaEm, antigaEm, corSistema}; o que já foi enviado em db.meta.leadPlanEnv {leadId: assinatura}.
    Situação da última busca (só deste aparelho): localStorage escritorio_leadplan. */
-const LP_VER = 14;   // 12: “Assunto” = “Motivo da procura” · 13: completa as células de cadastro vazias das linhas que já existem · 14: respeita listas que rejeitam valor
+const LP_VER = 15;   // 12: “Assunto” = “Motivo da procura” · 13: completa as células de cadastro vazias das linhas que já existem · 14/15: respeita listas que rejeitam valor (15: flush dentro da proteção)
 const lpCorPropria = () => lpCfg().corSistema !== true;   // padrão: manter as cores e listas da planilha
 const lpCfg = () => db.meta.leadPlan || {};
 const setLpCfg = o => { db.meta.leadPlan = {...lpCfg(), ...o}; save(); };
@@ -107,7 +107,9 @@ async function lpSync(agora, tudo){   // tudo = reenvia todos os leads (botão �
       db.meta.leadPlanEnv = env; if(enviados) save();
       setLpEst({syncEm:Date.now(), syncAviso:lpAvisoRecusados(recusados), syncErro:velho ? `robô anterior à versão ${LP_VER}: atualize o robô (cole o código novo no Apps Script e crie uma Nova versão da implantação) e toque em “🔄 Atualizar a planilha agora” — sem isso, um valor fora de uma lista suspensa da planilha trava a atualização e as células vazias não são completadas` : ''});
       try{ await lpEstilo(); }catch(e){ setLpEst({syncErro:'cores da planilha: ' + e.message}); }   // lista nova (origem, assunto, motivo…) → refaz as cores
-    }catch(e){ setLpEst({syncEm:Date.now(), syncErro:/fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message}); }
+    }catch(e){ let msg = /fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message;
+      if(!/robô versão|sem conexão/.test(msg)){ try{ const v = (await roboChamar({acao:'ping'})).versao || 0; msg += v < LP_VER ? ` — o robô no ar é a versão ${v}: atualize para a ${LP_VER} (cole o código novo e crie uma Nova versão da implantação)` : ` (robô versão ${v})`; }catch(x){} }
+      setLpEst({syncEm:Date.now(), syncErro:msg}); }
     return {enviados, completadas};
   })();
   try{ return await lpSyncRod; } finally{ lpSyncRod = null; }

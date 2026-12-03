@@ -15,6 +15,8 @@
  *   Versão 13: nas linhas que já existem, as células de cadastro VAZIAS (Assunto, Cidade, Origem…) são completadas com o que está no app.
  *   Versão 14: respeita as listas suspensas que “rejeitam entrada” (valor fora da lista: usa a opção parecida ou deixa em branco e avisa o app);
  *   uma célula recusada nunca mais trava a atualização inteira.
+ *   Versão 15: o Google só acusa a célula recusada quando “descarrega” as gravações (flush): o robô agora força o flush dentro da proteção,
+ *   reconhece a lista suspensa pelo conteúdo (lista ou intervalo) e confere a coluna inteira (inclusive as linhas novas no fim).
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -220,9 +222,9 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 14 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 15 });
   // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
-  if (p.acao === 'onde') return json_({ ok: true, versao: 14, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
+  if (p.acao === 'onde') return json_({ ok: true, versao: 15, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -230,7 +232,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 14, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 15, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -1062,19 +1064,21 @@ function leadsLer_(o) {
   const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
   for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
     out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
-  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 14, colunas: Object.keys(m) };
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 15, colunas: Object.keys(m) };
 }
 // ----- validação da planilha (versão 14): lista suspensa que REJEITA valor fora da lista não pode travar a atualização -----
 // lista exigida na coluna (null = aceita qualquer valor); por linha, como o Google guarda
-function leadsRegras_(sh, col, n) {
-  let dv = []; try { dv = n > 0 ? sh.getRange(2, col, n, 1).getDataValidations() : []; } catch (e) {}
+function leadsRegras_(sh, col) {
+  let dv = []; const n = Math.max(sh.getMaxRows() - 1, 1); try { dv = sh.getRange(2, col, n, 1).getDataValidations(); } catch (e) {}
   const cache = [], lista = r => { if (!r) return null; try { if (r.getAllowInvalid()) return null;
-      const t = String(r.getCriteriaType()), cv = r.getCriteriaValues() || [];
-      if (t === 'VALUE_IN_LIST') return (cv[0] || []).map(x => String(x));
-      if (t === 'VALUE_IN_RANGE' && cv[0]) { const a = cache.find(c => c.r === cv[0]); if (a) return a.v;
-        const vals = cv[0].getDisplayValues().reduce((o, row) => o.concat(row), []).map(x => String(x).trim()).filter(Boolean); cache.push({ r: cv[0], v: vals }); return vals; }
+      const cv = r.getCriteriaValues() || [], c0 = cv[0];
+      if (Array.isArray(c0)) return c0.map(x => String(x));   // lista digitada (lista suspensa comum ou “chips”)
+      if (c0 && typeof c0.getDisplayValues === 'function') { const a = cache.find(c => c.r === c0); if (a) return a.v;   // lista vinda de um intervalo
+        const vals = c0.getDisplayValues().reduce((o, row) => o.concat(row), []).map(x => String(x).trim()).filter(Boolean); cache.push({ r: c0, v: vals }); return vals; }
     } catch (e) {} return null; };
-  return linha => { const i = linha - 2, r = (dv[i] && dv[i][0]) || (dv[0] && dv[0][0]) || null; return lista(r); };
+  let primeira; for (let i = 0; i < dv.length && primeira === undefined; i++) if (dv[i] && dv[i][0]) primeira = dv[i][0];
+  // linha nova no fim (além do que a planilha tem): vale a regra da 1ª linha que tiver uma
+  return linha => { const i = linha - 2, r = i >= 0 && i < dv.length ? (dv[i] && dv[i][0]) : (primeira || null); return lista(r || null); };
 }
 // valor que cabe na lista: igual (sem acento/maiúscula) ou a opção mais longa contida no texto (“Aposentadoria negada” → “Aposentadoria”); null = não cabe
 function leadsAjusta_(lista, x) {
@@ -1083,13 +1087,20 @@ function leadsAjusta_(lista, x) {
   const cont = lista.filter(o => { const k = leadsNorm_(o); return k && (' ' + n + ' ').indexOf(' ' + k + ' ') >= 0; }).sort((a, b) => leadsNorm_(b).length - leadsNorm_(a).length);
   return cont.length ? cont[0] : null;
 }
-// grava o bloco; se o Google recusar (validação), grava célula a célula: a que não cabe fica como estava (nada é apagado) e volta como aviso
+// grava o bloco e força o flush (é no flush que o Google acusa a validação); se recusar, grava só as células que mudam, uma a uma:
+// a que não cabe fica como estava (nada é apagado) e volta como aviso
 function leadsGravar_(rg, vals, recusa) {
-  try { rg.setValues(vals); return; } catch (e) {}
-  vals.forEach((row, i) => row.forEach((x, j) => { try { rg.getCell(i + 1, j + 1).setValue(x); } catch (e) { recusa(rg.getRow() + i, rg.getColumn() + j, x); } }));
+  try { rg.setValues(vals); SpreadsheetApp.flush(); return; } catch (e) {}
+  let atual = []; try { atual = rg.getValues(); } catch (e) {}
+  vals.forEach((row, i) => row.forEach((x, j) => { const a = atual[i] ? atual[i][j] : undefined;
+    if (a !== undefined && String(a == null ? '' : a) === String(x == null ? '' : x)) return;
+    try { rg.getCell(i + 1, j + 1).setValue(x); SpreadsheetApp.flush(); } catch (e) { recusa(rg.getRow() + i, rg.getColumn() + j, x); } }));
 }
 // grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
 function leadsSync_(o) {
+  try { return leadsSync0_(o); } catch (e) { throw new Error(e.message + ' (robô versão 15)'); }
+}
+function leadsSync0_(o) {
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
     const ss = SpreadsheetApp.openById(leadsId_(o.id)), sh = leadsAba_(ss), lc = Math.max(sh.getLastColumn(), 1), last = Math.max(sh.getLastRow(), 1);
@@ -1098,7 +1109,7 @@ function leadsSync_(o) {
     const n0 = v.length, porId = {}; for (let i = 1; i < v.length; i++) { const id = String(v[i][m.id] || '').trim(); if (id) (porId[id] = porId[id] || []).push(i); }
     const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [], vazias = {}, recusados = [];
     // listas que rejeitam valor fora delas (por coluna, lidas uma vez) e ajuste do valor; o que não cabe fica em branco e volta para o app como aviso
-    const RG = {}, regra = (k, linha) => { if (m[k] == null) return null; if (!RG[k]) RG[k] = leadsRegras_(sh, m[k] + 1, Math.max(n0 - 1, 1)); return RG[k](linha); };
+    const RG = {}, regra = (k, linha) => { if (m[k] == null) return null; if (!RG[k]) RG[k] = leadsRegras_(sh, m[k] + 1); return RG[k](linha); };
     const cabe = (k, linha, x, id) => { const y = leadsAjusta_(regra(k, linha), x); if (y === null) { recusados.push({ id, campo: k, col: String(v[0][m[k]] || k), valor: String(x) }); return null; } return y; };   // null = não cabe
     (o.itens || []).slice(0, 600).forEach(it => {
       // linha vinda da planilha (ainda sem ID, mesmo nome) entra junto: é a linha que o app acabou de importar/ligar. Mesmo lead em 2 linhas: atualiza as duas.
@@ -1131,7 +1142,7 @@ function leadsSync_(o) {
       const ini = Math.max(sh.getLastRow(), n0) + 1, n = v.length - n0;
       if (ini + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), ini + n - 1 - sh.getMaxRows());
       leadsGravar_(sh.getRange(ini, 1, n, lc), v.slice(n0), (linha, col, x) => recusa(n0 + (linha - ini) + 1, col, x)); }
-    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, recusados: recusados.slice(0, 200), versao: 14 };
+    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, recusados: recusados.slice(0, 200), versao: 15 };
   } finally { lock.releaseLock(); }
 }
 // lê uma planilha inteira (ex.: a planilha antiga do marketing, para a importação única): títulos + linhas, como aparecem na tela
