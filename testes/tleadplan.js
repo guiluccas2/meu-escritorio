@@ -187,7 +187,12 @@ ok((PLAN[pl.id].abas[0].val[7]?.lista||[]).includes('Usucapião')&&(PLAN[pl.id].
   ok(sh.d[lAna][iA]==='Aposentadoria negada'&&sh.d[lCar][iA]==='Rescisão indireta','robô 13 completou o Assunto vazio das linhas que já existiam ('+rs.enviados+' enviados)');
   ok(sh.d[lCar][iC]==='Digitado pelo marketing','o que o marketing digitou não é apagado');
   ok(await p.evaluate(()=>!lpEst().syncErro),'sem aviso depois de atualizar o robô');
-  const r4=await p.evaluate(()=>lpSync(true));ok(r4.enviados===0,'2ª atualização não reenvia nada');}}
+  const r4=await p.evaluate(()=>lpSync(true));ok(r4.enviados===0,'2ª atualização automática não reenvia nada');
+  // botão “🔄 Atualizar a planilha agora” reenvia todos e conta as células completadas
+  sh.d[lAna][iA]='';const r5=await p.evaluate(()=>lpSync(true,true));const nL2=await p.evaluate(()=>db.leads.length);
+  ok(r5.enviados===nL2&&r5.completadas===1&&sh.d[lAna][iA]==='Aposentadoria negada','botão “Atualizar agora” reenvia todos e completa ('+JSON.stringify(r5)+')');
+  // título da coluna não reconhecido → aviso
+  const iA0=C[iA];C[iA]='Tema';await p.evaluate(()=>lpBuscar('auto'));ok(await p.evaluate(()=>/não tem a coluna “Assunto”/.test(lpEst().erro||'')),'sem coluna Assunto: aviso');C[iA]=iA0;await p.evaluate(()=>lpBuscar('auto'));}}
 // robô anterior à 12 (a leitura não traz “versao”) → aviso para atualizar
 await p.evaluate(()=>{window._lpo=lpRobo;lpRobo=async c=>{const r=await window._lpo(c);if(c.leadsLer)delete r.versao;return r;};});await p.evaluate(()=>lpBuscar('auto'));
 ok(await p.evaluate(()=>/anterior à versão 13/.test(lpEst().erro||'')),'robô anterior à 13: aviso para atualizar');
