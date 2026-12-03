@@ -13,7 +13,7 @@
      só com db.meta.leadPlan.corSistema = true o robô refaz as cores/listas (lpEstilo). O título “Assunto” vale como “Motivo da procura” (robô ≥ 12).
    Configuração em db.meta.leadPlan {id, url, nome, criadaEm, antigaEm, corSistema}; o que já foi enviado em db.meta.leadPlanEnv {leadId: assinatura}.
    Situação da última busca (só deste aparelho): localStorage escritorio_leadplan. */
-const LP_VER = 13;   // 12: “Assunto” = “Motivo da procura” · 13: completa as células de cadastro vazias das linhas que já existem
+const LP_VER = 14;   // 12: “Assunto” = “Motivo da procura” · 13: completa as células de cadastro vazias das linhas que já existem · 14: respeita listas que rejeitam valor
 const lpCorPropria = () => lpCfg().corSistema !== true;   // padrão: manter as cores e listas da planilha
 const lpCfg = () => db.meta.leadPlan || {};
 const setLpCfg = o => { db.meta.leadPlan = {...lpCfg(), ...o}; save(); };
@@ -61,7 +61,7 @@ async function lpBuscar(motivo){
     if(novos || ligados){ save(); await lpSync(true); }
     setLpEst({ult:Date.now(), erro:'', novos, ligados, nomePlan:r.nome || ''});
     try{ await lpEstilo(); }catch(e){}   // 1ª vez com o robô novo (ou lista mudou): aplica as cores na planilha
-    if((r.versao || 0) < LP_VER) setLpEst({erro:`o robô é anterior à versão ${LP_VER}: a coluna “Assunto” e os dados das linhas que já estavam na planilha não são preenchidos — cole o código novo no Apps Script e crie uma Nova versão da implantação`});
+    if((r.versao || 0) < LP_VER) setLpEst({erro:`o robô é anterior à versão ${LP_VER}: a coluna “Assunto”, os dados das linhas que já estavam na planilha e as listas suspensas que rejeitam valores não são tratados — cole o código novo no Apps Script e crie uma Nova versão da implantação`});
     if((r.versao || 0) >= 12 && Array.isArray(r.colunas) && !r.colunas.includes('motivo')) setLpEst({erro:'a planilha não tem a coluna “Assunto” (ou “Motivo da procura”) na primeira linha — confira o título'});
     if(r.temId === false) setLpEst({erro:'a planilha não tem a coluna “ID (não mexer)” — sem ela o sistema não marca as linhas importadas'});
   }catch(e){ erro = /fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message; setLpEst({ult:Date.now(), erro}); }
@@ -84,20 +84,28 @@ function lpItens(){
       perda:l.status === 'Perdido' ? (l.motivoPerda || '') : ''}; }); }
 let lpSyncT = null, lpSyncRod = null;
 function lpSyncAgendar(ms = 8000){ if(!lpCfg().id) return; clearTimeout(lpSyncT); lpSyncT = setTimeout(() => lpSync(), ms); }
+// valores que a planilha recusou (lista suspensa que rejeita o que não está nela): ficaram em branco lá — aviso com o valor, a coluna e o lead
+function lpAvisoRecusados(rec){
+  if(!rec || !rec.length) return '';
+  const g = new Map(); rec.forEach(x => { const k = (x.col || x.campo) + '|' + x.valor; if(!g.has(k)) g.set(k, {col:x.col || x.campo, valor:x.valor, nomes:[]}); const l = byId('leads', x.id); if(l && !g.get(k).nomes.includes(l.nome)) g.get(k).nomes.push(l.nome); });
+  const it = [...g.values()], ex = it.slice(0, 4).map(x => `“${x.valor}” em ${x.col}${x.nomes.length ? ' (' + x.nomes.slice(0, 2).join(', ') + (x.nomes.length > 2 ? '…' : '') + ')' : ''}`).join(' · ');
+  return `${it.length} valor(es) não estão nas listas suspensas da planilha e não foram gravados lá (a célula ficou como estava): ${ex}${it.length > 4 ? ' · …' : ''}. Acrescente a opção na lista da planilha ou corrija no lead.`;
+}
 async function lpSync(agora, tudo){   // tudo = reenvia todos os leads (botão “🔄 Atualizar a planilha agora”)
   const c = lpCfg(); if(!c.id) return {enviados:0};
   if(lpSyncRod){ if(!agora) return lpSyncRod; await lpSyncRod; }
   lpSyncRod = (async () => {
     const env = db.meta.leadPlanEnv || {}, assina = it => JSON.stringify([it.etapa, it.ultimo, it.proximo, it.perda, it.cad]);   // cadastro junto: dado novo no app completa a célula vazia da planilha
     const pend = lpItens().filter(it => { const l = byId('leads', it.id); return l && (tudo || l.planId !== c.id || l.planLinha || env[it.id] !== assina(it)); });
-    let enviados = 0, velho = false, completadas = 0;
+    let enviados = 0, velho = false, completadas = 0; const recusados = [];
     try{
       for(let i = 0; i < pend.length; i += 300){ const lote = pend.slice(i, i + 300), r = await lpRobo({leadsSync:{id:c.id, itens:lote}});
-        const ok = new Set((r.linhas || []).map(x => x.id)), antigo = (r.versao || 0) < LP_VER; if(antigo) velho = true; completadas += r.completadas || 0;
+        const ok = new Set((r.linhas || []).map(x => x.id)), antigo = (r.versao || 0) < LP_VER; if(antigo) velho = true; completadas += r.completadas || 0; recusados.push(...(r.recusados || []));
+        const recId = new Set((r.recusados || []).map(x => x.id));   // valor que não coube na lista da planilha: não guarda a assinatura (tenta de novo depois de corrigir)
         // robô antigo não completa o cadastro das linhas que já existem: não guarda a assinatura, para reenviar quando o robô for atualizado
-        lote.forEach(it => { if(!ok.has(it.id)) return; const l = byId('leads', it.id); if(l){ l.planId = c.id; delete l.planLinha; delete l.planLinhaNome; } if(!antigo) env[it.id] = assina(it); enviados++; }); }
+        lote.forEach(it => { if(!ok.has(it.id)) return; const l = byId('leads', it.id); if(l){ l.planId = c.id; delete l.planLinha; delete l.planLinhaNome; } if(!antigo && !recId.has(it.id)) env[it.id] = assina(it); enviados++; }); }
       db.meta.leadPlanEnv = env; if(enviados) save();
-      setLpEst({syncEm:Date.now(), syncErro:velho ? `robô anterior à versão ${LP_VER}: Assunto e outras células vazias das linhas que já existem não são completadas — atualize o robô e toque em “🔄 Atualizar a planilha agora”` : ''});
+      setLpEst({syncEm:Date.now(), syncAviso:lpAvisoRecusados(recusados), syncErro:velho ? `robô anterior à versão ${LP_VER}: atualize o robô (cole o código novo no Apps Script e crie uma Nova versão da implantação) e toque em “🔄 Atualizar a planilha agora” — sem isso, um valor fora de uma lista suspensa da planilha trava a atualização e as células vazias não são completadas` : ''});
       try{ await lpEstilo(); }catch(e){ setLpEst({syncErro:'cores da planilha: ' + e.message}); }   // lista nova (origem, assunto, motivo…) → refaz as cores
     }catch(e){ setLpEst({syncEm:Date.now(), syncErro:/fetch|network|load/i.test(e.message) ? 'sem conexão com o robô' : e.message}); }
     return {enviados, completadas};
@@ -166,7 +174,7 @@ async function lpImportarAntiga(url){
 function formLeadPlan(){
   const c = lpCfg(), e = lpEst(), fu = leadFUCfg(), quando = ms => ms ? new Date(ms).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'}) : '—';
   const sit = c.id ? `<div class="small">📊 <b>${esc(c.nome || 'Planilha de leads')}</b> · <a href="${esc(c.url || 'https://docs.google.com/spreadsheets/d/' + c.id)}" target="_blank" rel="noopener">abrir a planilha ↗</a></div>
-      <div class="small muted">Última busca: ${quando(e.ult)}${e.novos ? ` · ${e.novos} novo(s)` : ''}${e.erro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.erro)}</span>` : ''} · planilha atualizada pelo sistema: ${quando(e.syncEm)}${e.syncErro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.syncErro)}</span>` : ''}</div>`
+      <div class="small muted">Última busca: ${quando(e.ult)}${e.novos ? ` · ${e.novos} novo(s)` : ''}${e.erro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.erro)}</span>` : ''} · planilha atualizada pelo sistema: ${quando(e.syncEm)}${e.syncErro ? ` · <span style="color:var(--bad)">⚠️ ${esc(e.syncErro)}</span>` : ''}</div>${e.syncAviso ? `<div class="small lpAviso" style="color:var(--warn);margin-top:4px">⚠️ ${esc(e.syncAviso)}</div>` : ''}`
     : `<div class="small">Ainda não há planilha ligada. Crie a planilha nova no seu Google Drive (com as colunas combinadas, listas suspensas e a parte cinza do sistema) e depois compartilhe com o marketing.</div>`;
   openForm({title:'📊 Planilha de leads (marketing)', data:{url:c.url || '', corPropria:lpCorPropria(), antiga:'', fuDias:fu.dias.join(', '), fuMax:fu.max},
     fields:[{type:'html', html:`<div class="lpSit" style="margin:-4px 0 10px">${sit}</div>
@@ -191,7 +199,7 @@ function formLeadPlan(){
       bt('lpCriar', async () => { const r = await lpCriar(); toast('✨ Planilha criada no seu Drive — compartilhe com o marketing'); closeModal(); window.open(r.url, '_blank', 'noopener'); formLeadPlan(); });
       bt('lpBuscar', async () => { await lpBuscar('manual'); closeModal(); formLeadPlan(); });
       bt('lpCores', async () => { const r = await lpEstilo(true); toast(`🎨 Planilha colorida (${r.regras} regra(s) de cor)`); });
-      bt('lpEnviar', async () => { const r = await lpSync(true, true); toast(lpEst().syncErro ? '⚠️ ' + lpEst().syncErro : `🔄 Planilha atualizada (${r.enviados} lead(s)${r.completadas ? ` · ${r.completadas} célula(s) vazia(s) completada(s)` : ''})`); });
+      bt('lpEnviar', async () => { const r = await lpSync(true, true); toast(lpEst().syncErro ? '⚠️ ' + lpEst().syncErro : `🔄 Planilha atualizada (${r.enviados} lead(s)${r.completadas ? ` · ${r.completadas} célula(s) vazia(s) completada(s)` : ''})${lpEst().syncAviso ? ' — veja o aviso sobre as listas' : ''}`); closeModal(); formLeadPlan(); });
       bt('lpAntiga', async () => {
         const pv = await lpImportarAntiga(f.elements.antiga.value), box = f.querySelector('.lpPrev');
         box.innerHTML = `<div class="card" style="padding:10px"><b>${esc(pv.nome || 'Planilha antiga')}</b>: ${pv.total} lead(s) · <b>${pv.novos}</b> novo(s) · ${pv.ja} já no sistema (só completa o que estiver vazio)<br>

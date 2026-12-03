@@ -13,6 +13,8 @@
  *   de planilhas) e atualize a implantação (Implantar › Gerenciar implantações › lápis › Nova versão). O resto é feito pelo app (Leads › 📊 Planilha).
  *   Versão 12: a coluna “Assunto” vale como “Motivo da procura” (planilha montada pelo usuário). Basta colar o código e criar uma Nova versão.
  *   Versão 13: nas linhas que já existem, as células de cadastro VAZIAS (Assunto, Cidade, Origem…) são completadas com o que está no app.
+ *   Versão 14: respeita as listas suspensas que “rejeitam entrada” (valor fora da lista: usa a opção parecida ou deixa em branco e avisa o app);
+ *   uma célula recusada nunca mais trava a atualização inteira.
  */
 
 // ===================== CONFIGURAÇÃO =====================
@@ -218,9 +220,9 @@ function doGet0_(e) {
   // página pública de cadastro: só com link válido. O código vai no parâmetro “cod” (o Google bloqueia pedidos com um parâmetro chamado “c”).
   if (p.acao === 'cadInfo') return json_(cadInfo_(p.cod || p.c));
   if (!tokenOk_(p.token)) return json_({ ok: false, erro: 'código de acesso inválido' });
-  if (p.acao === 'ping') return json_({ ok: true, versao: 13 });
+  if (p.acao === 'ping') return json_({ ok: true, versao: 14 });
   // “🔎 Onde está o meu robô?” (app): links do código e da planilha do robô, para achar o projeto quando precisar atualizar
-  if (p.acao === 'onde') return json_({ ok: true, versao: 13, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
+  if (p.acao === 'onde') return json_({ ok: true, versao: 14, script: 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit', planilha: SpreadsheetApp.getActive().getUrl() });
   if (p.acao === 'cadRecebidos') return json_({ ok: true, cadastros: cadLista_() });
   const desde = p.desde || '';
   const sh = aba_('Itens'), n = sh.getLastRow() - 1;
@@ -228,7 +230,7 @@ function doGet0_(e) {
     .filter(r => r[0] && String(r[10]) > desde)
     .map(r => ({ id: r[0], tipo: r[1], fonte: r[2], numero: r[3], data: fmtData_(r[4]), tribunal: r[5], orgao: r[6], titulo: r[7], texto: r[8], link: r[9], capturadoEm: String(r[10]), pubEm: fmtData_(r[11]) })) : [];
   const P = PropertiesService.getScriptProperties();
-  return json_({ ok: true, itens, versao: 13, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
+  return json_({ ok: true, itens, versao: 14, ultimaExecucao: P.getProperty('ULTIMA_EXECUCAO') || '', recorteUlt: P.getProperty('RECORTE_ULT') || '', recorteSiteUlt: P.getProperty('RECORTE_SITE_ULT') || '', alertas: alertasAtivos_() });
 }
 
 function doPost0_(e) {
@@ -1060,7 +1062,31 @@ function leadsLer_(o) {
   const g = (r, k) => m[k] == null ? '' : String(r[m[k]] || '').trim(), out = [];
   for (let i = 1; i < v.length && out.length < 300; i++) { const r = v[i]; if (!g(r, 'nome') || g(r, 'id')) continue;
     out.push({ linha: i + 1, data: g(r, 'data'), nome: g(r, 'nome'), telefone: g(r, 'telefone'), cidade: g(r, 'cidade'), origem: g(r, 'origem'), area: g(r, 'area'), motivo: g(r, 'motivo'), obs: g(r, 'obs') }); }
-  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 13, colunas: Object.keys(m) };
+  return { ok: true, linhas: out, nome: ss.getName(), temId: m.id != null, versao: 14, colunas: Object.keys(m) };
+}
+// ----- validação da planilha (versão 14): lista suspensa que REJEITA valor fora da lista não pode travar a atualização -----
+// lista exigida na coluna (null = aceita qualquer valor); por linha, como o Google guarda
+function leadsRegras_(sh, col, n) {
+  let dv = []; try { dv = n > 0 ? sh.getRange(2, col, n, 1).getDataValidations() : []; } catch (e) {}
+  const cache = [], lista = r => { if (!r) return null; try { if (r.getAllowInvalid()) return null;
+      const t = String(r.getCriteriaType()), cv = r.getCriteriaValues() || [];
+      if (t === 'VALUE_IN_LIST') return (cv[0] || []).map(x => String(x));
+      if (t === 'VALUE_IN_RANGE' && cv[0]) { const a = cache.find(c => c.r === cv[0]); if (a) return a.v;
+        const vals = cv[0].getDisplayValues().reduce((o, row) => o.concat(row), []).map(x => String(x).trim()).filter(Boolean); cache.push({ r: cv[0], v: vals }); return vals; }
+    } catch (e) {} return null; };
+  return linha => { const i = linha - 2, r = (dv[i] && dv[i][0]) || (dv[0] && dv[0][0]) || null; return lista(r); };
+}
+// valor que cabe na lista: igual (sem acento/maiúscula) ou a opção mais longa contida no texto (“Aposentadoria negada” → “Aposentadoria”); null = não cabe
+function leadsAjusta_(lista, x) {
+  x = x == null ? '' : x; if (!lista || String(x).trim() === '') return x;
+  const n = leadsNorm_(x), igual = lista.find(o => leadsNorm_(o) === n); if (igual) return igual;
+  const cont = lista.filter(o => { const k = leadsNorm_(o); return k && (' ' + n + ' ').indexOf(' ' + k + ' ') >= 0; }).sort((a, b) => leadsNorm_(b).length - leadsNorm_(a).length);
+  return cont.length ? cont[0] : null;
+}
+// grava o bloco; se o Google recusar (validação), grava célula a célula: a que não cabe fica como estava (nada é apagado) e volta como aviso
+function leadsGravar_(rg, vals, recusa) {
+  try { rg.setValues(vals); return; } catch (e) {}
+  vals.forEach((row, i) => row.forEach((x, j) => { try { rg.getCell(i + 1, j + 1).setValue(x); } catch (e) { recusa(rg.getRow() + i, rg.getColumn() + j, x); } }));
 }
 // grava o acompanhamento (etapa, último/próximo contato, motivo da perda, No sistema, ID) de cada lead; lead sem linha = linha nova no fim
 function leadsSync_(o) {
@@ -1070,18 +1096,21 @@ function leadsSync_(o) {
     const v = sh.getRange(1, 1, last, lc).getValues(), m = leadsMapa_(v[0].map(String));
     if (m.nome == null || m.id == null) return { ok: false, erro: 'a planilha precisa das colunas “Nome” e “ID (não mexer)” na primeira linha' };
     const n0 = v.length, porId = {}; for (let i = 1; i < v.length; i++) { const id = String(v[i][m.id] || '').trim(); if (id) (porId[id] = porId[id] || []).push(i); }
-    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [], vazias = {};
+    const hoje = Utilities.formatDate(new Date(), CFG.TZ, 'dd/MM/yyyy'), tocadas = {}, res = [], vazias = {}, recusados = [];
+    // listas que rejeitam valor fora delas (por coluna, lidas uma vez) e ajuste do valor; o que não cabe fica em branco e volta para o app como aviso
+    const RG = {}, regra = (k, linha) => { if (m[k] == null) return null; if (!RG[k]) RG[k] = leadsRegras_(sh, m[k] + 1, Math.max(n0 - 1, 1)); return RG[k](linha); };
+    const cabe = (k, linha, x, id) => { const y = leadsAjusta_(regra(k, linha), x); if (y === null) { recusados.push({ id, campo: k, col: String(v[0][m[k]] || k), valor: String(x) }); return null; } return y; };   // null = não cabe
     (o.itens || []).slice(0, 600).forEach(it => {
       // linha vinda da planilha (ainda sem ID, mesmo nome) entra junto: é a linha que o app acabou de importar/ligar. Mesmo lead em 2 linhas: atualiza as duas.
       const alvo = (porId[it.id] || []).slice();
       if (it.linha && it.linha - 1 < v.length && !String(v[it.linha - 1][m.id] || '').trim() && leadsNorm_(v[it.linha - 1][m.nome]) === leadsNorm_(it.linhaNome || (it.cad && it.cad.nome))) alvo.push(it.linha - 1);
       if (!alvo.length) { const r = new Array(lc).fill(''), c = it.cad || {};
-        LEADS_CAD_.forEach(k => { if (m[k] != null) r[m[k]] = c[k] || ''; });
+        LEADS_CAD_.forEach(k => { if (m[k] != null) { const y = cabe(k, 2, c[k] || '', it.id); r[m[k]] = y == null ? '' : y; } });
         v.push(r); alvo.push(v.length - 1); tocadas[v.length - 1] = 'nova'; }
       // linhas que já existiam: completa só as células de cadastro VAZIAS (nunca apaga o que alguém digitou) — versão 13
       alvo.forEach(i => { if (i >= n0 || !it.cad) return; LEADS_CAD_.forEach(k => { const x = String(it.cad[k] || '').trim();
-        if (m[k] != null && x && String(v[i][m[k]] == null ? '' : v[i][m[k]]).trim() === '') { v[i][m[k]] = x; (vazias[k] = vazias[k] || {})[i] = x; } }); });
-      alvo.forEach(i => { const r = v[i], put = (k, x) => { if (m[k] != null && x !== undefined) r[m[k]] = x == null ? '' : x; };
+        if (m[k] != null && x && String(v[i][m[k]] == null ? '' : v[i][m[k]]).trim() === '') { const y = cabe(k, i + 1, x, it.id); if (y != null && y !== '') { v[i][m[k]] = y; (vazias[k] = vazias[k] || {})[i] = y; } } }); });
+      alvo.forEach(i => { const r = v[i], put = (k, x) => { if (m[k] != null && x !== undefined) { const y = x == null ? '' : cabe(k, i + 1, x, it.id); if (y != null) r[m[k]] = y; } };   // não cabe na lista: a célula fica como está
         put('etapa', it.etapa); put('ultimo', it.ultimo); put('proximo', it.proximo); put('perda', it.perda); put('id', it.id);
         if (m.nosis != null && !String(r[m.nosis] || '').trim()) r[m.nosis] = '✔ ' + hoje;
         if (!tocadas[i]) tocadas[i] = 'acomp'; });
@@ -1089,17 +1118,20 @@ function leadsSync_(o) {
     });
     // grava: colunas de acompanhamento inteiras (não mexe no que o marketing digita) + cadastro só das linhas novas
     const ac = ['etapa', 'ultimo', 'proximo', 'perda', 'nosis', 'id'].filter(k => m[k] != null);
-    if (n0 > 1) ac.forEach(k => sh.getRange(2, m[k] + 1, n0 - 1, 1).setValues(v.slice(1, n0).map(r => [r[m[k]]])));
-    // cadastro vazio completado: relê a coluna na hora e só escreve onde ainda está vazio (se alguém digitou nesse meio-tempo, vale o que foi digitado)
+    const recusa = (linha, col, x) => { const i = linha - 1, id = i < v.length && m.id != null ? String(v[i][m.id] || '') : '';
+      recusados.push({ id, campo: '', col: String(v[0][col - 1] || ''), valor: String(x) }); };
+    if (n0 > 1) ac.forEach(k => leadsGravar_(sh.getRange(2, m[k] + 1, n0 - 1, 1), v.slice(1, n0).map(r => [r[m[k]]]), recusa));
+    // cadastro vazio completado: relê a coluna na hora e grava SÓ as células que ainda estão vazias (em blocos seguidos), nunca a coluna inteira
     let completadas = 0;
-    Object.keys(vazias).forEach(k => { if (n0 < 2) return; const rg = sh.getRange(2, m[k] + 1, n0 - 1, 1), atual = rg.getValues(); let mudou = false;
-      Object.keys(vazias[k]).forEach(i => { const c = atual[i - 1]; if (c && String(c[0] == null ? '' : c[0]).trim() === '') { c[0] = vazias[k][i]; mudou = true; completadas++; } });
-      if (mudou) rg.setValues(atual); });
+    Object.keys(vazias).forEach(k => { if (n0 < 2) return; const col = m[k] + 1, atual = sh.getRange(2, col, n0 - 1, 1).getValues();
+      const ls = Object.keys(vazias[k]).map(Number).filter(i => atual[i - 1] && String(atual[i - 1][0] == null ? '' : atual[i - 1][0]).trim() === '').sort((a, b) => a - b);
+      for (let a = 0; a < ls.length;) { let b = a; while (b + 1 < ls.length && ls[b + 1] === ls[b] + 1) b++;
+        leadsGravar_(sh.getRange(ls[a] + 1, col, b - a + 1, 1), ls.slice(a, b + 1).map(i => [vazias[k][i]]), recusa); completadas += b - a + 1; a = b + 1; } });
     if (v.length > n0) {   // linhas novas: um bloco só, na 1ª linha livre AGORA (se alguém digitou uma linha enquanto isso, não escreve por cima)
       const ini = Math.max(sh.getLastRow(), n0) + 1, n = v.length - n0;
       if (ini + n - 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), ini + n - 1 - sh.getMaxRows());
-      sh.getRange(ini, 1, n, lc).setValues(v.slice(n0)); }
-    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, versao: 13 };
+      leadsGravar_(sh.getRange(ini, 1, n, lc), v.slice(n0), (linha, col, x) => recusa(n0 + (linha - ini) + 1, col, x)); }
+    return { ok: true, linhas: res, novas: Object.keys(tocadas).filter(i => tocadas[i] === 'nova').length, completadas, recusados: recusados.slice(0, 200), versao: 14 };
   } finally { lock.releaseLock(); }
 }
 // lê uma planilha inteira (ex.: a planilha antiga do marketing, para a importação única): títulos + linhas, como aparecem na tela
