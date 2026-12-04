@@ -668,7 +668,7 @@ VIEWS.pessoa = id => {
       ${convs.map(c => convItem(c, {noPessoa:true})).join('') || '<div class="empty">Nenhuma conversa registrada com esta pessoa.</div>'}</div>
     <div class="stack">
       <div class="card"><h2>📁 Processos <span class="tag grey">${procs.length}</span><span class="sp"></span><button class="mini" data-act="newProc" data-pessoa="${id}">+ novo</button></h2>
-        ${procs.map(pr => `<div class="li"><div class="grow">${pr.clienteId === id && procCode(pr) ? `<span class="tag warn">${esc(procCode(pr))}</span> ` : ''}<b><a href="#/processo/${pr.id}">${esc(pr.titulo || 's/ título')}</a></b> <span class="tag ${INATIVOS.includes(pr.status) ? 'grey' : 'ok'}">${esc(pr.status || '')}</span>
+        ${procs.map(pr => `<div class="li"><div class="grow">${procCode(pr) && clientesDoProc(pr).includes(id) ? `<span class="tag warn"${pr.clienteId !== id ? ` title="Pasta de ${esc(pessoaNome(pr.clienteId))} (cliente principal)"` : ''}>${esc(procCode(pr))}</span> ` : ''}<b><a href="#/processo/${pr.id}">${esc(pr.titulo || 's/ título')}</a></b> <span class="tag ${INATIVOS.includes(pr.status) ? 'grey' : 'ok'}">${esc(pr.status || '')}</span>
           ${pr.clienteId === id && contratoResumo(pr) ? `<div class="sub">💰 ${esc(contratoResumo(pr))}</div>` : ''}<div class="sub">${esc(pr.numero || 's/ nº')}${(() => { const pp = papelNoProcesso(pr, id), cn = esc(pessoaNome(pr.clienteId));
             if(pp === 'cliente') return nomesContrarios(pr).length ? ' · x ' + esc(nomesContrarios(pr).join(', ')) : '';
             if(pp === 'cocliente') return ' · <b>cliente</b> (com ' + cn + ')' + (nomesContrarios(pr).length ? ' · x ' + esc(nomesContrarios(pr).join(', ')) : '');

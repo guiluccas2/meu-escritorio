@@ -4,7 +4,7 @@ const {chromium}=require('playwright');const fs=require('fs');const seed=fs.read
 const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());
 await p.goto('file://'+require('path').resolve(__dirname,'..','index.html'));await p.waitForTimeout(600);await p.evaluate(`(function(){const t=today();${seed}})()`);
 const ok=(c,m)=>{if(!c)errs.push(m);console.log((c?'✔ ':'✘ ')+m);};
-const ids=await p.evaluate(()=>{const cli=upsert('pessoas',{nome:'Ana Cliente Principal',tipo:'Cliente'});const co=upsert('pessoas',{nome:'Bruno Cocliente Teste',tipo:'Parte contrária'});
+const ids=await p.evaluate(()=>{const cli=upsert('pessoas',{nome:'Ana Cliente Principal',tipo:'Cliente',pasta:'P0999'});const co=upsert('pessoas',{nome:'Bruno Cocliente Teste',tipo:'Parte contrária'});
   const rv=upsert('pessoas',{nome:'Carla Re Contraria',tipo:'Parte contrária'});return {cli:cli.id,co:co.id,rv:rv.id};});
 // formulário: incluir duas partes, marcar uma como cliente (vai para o polo do cliente)
 await p.evaluate(i=>formProc({clienteId:i.cli,posicao:'Autor',titulo:'Ação coclientes',partes:[{pessoaId:i.co,polo:'passivo'},{pessoaId:i.rv,polo:'passivo'}]}),ids);await p.waitForTimeout(400);
@@ -27,6 +27,7 @@ ok(/Clientes\s*\n?\s*Ana Cliente Principal[\s\S]*Bruno Cocliente Teste/.test(ft)
 // ficha da pessoa (cocliente)
 await p.evaluate(id=>go('#/pessoa/'+id),ids.co);await p.waitForTimeout(400);
 const pt=await p.evaluate(()=>document.body.innerText);ok(/cliente \(com Ana Cliente Principal\)/.test(pt),'ficha do cocliente mostra o processo como cliente');
+ok(await p.evaluate(()=>{const t=[...document.querySelectorAll('.tag.warn')].find(e=>/Ana Cliente Principal/.test(e.title||''));return !!t&&/^P?\d|\./.test(t.textContent);}),'ficha do cocliente mostra o código da pasta do principal');
 // lista de processos (coluna Cliente)
 await p.evaluate(()=>go('#/processos'));await p.waitForTimeout(400);
 ok(await p.evaluate(()=>/Ana Cliente Principal, Bruno Cocliente Teste/.test(document.querySelector('#list').innerText)),'lista: coluna Cliente com os dois');
