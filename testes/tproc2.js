@@ -30,6 +30,10 @@ await p.fill('[name=comarca]','Campinas');await p.fill('[name=vara]','1ª Vara d
 await p.click('#mForm summary:has-text("Marcos")');await p.click('#marcoAdd');
 await p.selectOption('.marco-row:last-child .mTipo','Liminar / tutela de urgência');await p.fill('.marco-row:last-child .mData','2026-10-01');await p.selectOption('.marco-row:last-child .mRes','Deferida parcialmente');
 await p.click('#marcoAdd');await p.selectOption('.marco-row:last-child .mTipo','Citação');await p.fill('.marco-row:last-child .mData','2026-09-20');await p.fill('.marco-row:last-child .mRef','Empresa X');
+// observações: grupo próprio, logo depois de Andamento e antes de Marcos (fora de “O caso”)
+{const g=await p.evaluate(()=>{const ss=[...document.querySelectorAll('#mForm details.fgrupo')].map(d=>d.querySelector('summary').textContent.trim());const obs=document.querySelector('#mForm [name=obs]').closest('details.fgrupo').querySelector('summary').textContent.trim();return {ss,obs,aberto:document.querySelector('#mForm [name=obs]').closest('details.fgrupo').open};});
+ const i=g.ss.findIndex(x=>/Observações/.test(x));if(!/^📝 Observações/.test(g.obs)||!/Andamento/.test(g.ss[i-1]||'')||!/Marcos/.test(g.ss[i+1]||'')||!g.aberto)errs.push('grupo Observações fora do lugar: '+JSON.stringify(g));}
+await p.fill('[name=obs]','Obs. independente.');
 // caso
 await p.click('#mForm summary:has-text("O caso")');await p.fill('[name=resumo]','Horas extras e insalubridade.');await p.fill('[name=estrategia]','Cautelar primeiro, depois a reclamação.');
 // campo personalizado
