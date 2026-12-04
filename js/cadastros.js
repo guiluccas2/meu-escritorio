@@ -170,11 +170,11 @@ function formProc(p = {}, depois){
       {type:'html', html:`<label>🏷️ Tags</label><div id="tagsEdW"></div>`},
       {type:'grupo', label:'👥 Partes do processo'},
       {k:'posicao', label:'Posição do cliente', type:'select', options:() => OPT.posicao, lista:'posicao'},
-      {k:'advContrario', label:'Advogado da parte contrária'},
       {type:'html', html:`<div id="cliLine" class="small" style="margin-bottom:8px"></div>
         <div id="partesBox"></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button type="button" class="mini" id="addParte">+ adicionar pessoa já cadastrada</button><button type="button" class="mini" id="novaParte">+ cadastrar nova pessoa como parte</button><button type="button" class="mini" id="novaParteC" title="Abre o cadastro completo da nova parte e depois volta ao processo">+ cadastro completo de nova parte</button></div>
         <div id="legado" style="margin-top:8px"></div>`},
+      {k:'advContrario', label:'Advogado da parte contrária'},
       {k:'outrasPartes', label:'Observações sobre as partes (texto livre)', full:true},
       {type:'grupo', label:'🏛️ Onde tramita'},
       {k:'tribunal', label:'Tribunal / órgão', type:'combo', options:() => sugestoes('tribunal', 'tribunal'), lista:'tribunal', ph:'preenchido pelo número, ou digite'},
