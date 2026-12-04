@@ -48,6 +48,7 @@ function gcalDescAud(p, pr, pe, d){
   ln('Cliente', pe?.nome); if(pr){ const c = nomesContrarios(pr); ln(c.length > 1 ? 'Partes contrárias' : 'Parte contrária', c.join(', ')); ln('Advogado da parte contrária', pr.advContrario); }
   if(pr){ ln('Processo nº', pr.numero); ln('Pasta', procCode(pr)); ln('Ação', pr.titulo); ln('Juízo', [pr.vara, pr.comarca, pr.tribunal].filter(Boolean).join(' · ')); ln('Sistema', pr.sistema); }
   else ln('Pasta', pe?.pasta);
+  ln('Órgão julgador da sessão', p.orgaoJulg);
   ln('Audiência', p.subtipo);
   L.push('');
   ln('Modalidade', onl ? 'Online' : p.modalidade === 'Presencial' ? 'Presencial' : '');

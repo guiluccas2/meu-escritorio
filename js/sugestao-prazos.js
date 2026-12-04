@@ -39,6 +39,13 @@ function sugPauta(t, dataPub){
   const mh = janela.slice(ini.fim, ini.fim + 40).match(/^[^0-9]{0,20}?(\d{1,2})\s*(?:h|:)\s*(\d{2})?/);
   const virtual = /virtual|eletronic|plenario virtual|julgamento nao presencial/.test(janela);
   return {data:ini.d, dataFim:fim ? fim.d : '', hora:mh && +mh[1] < 24 ? `${mh[1].padStart(2, '0')}:${mh[2] || '00'}` : '', virtual}; }
+// turma / órgão julgador da sessão: o órgão da publicação (DJEN) ou o citado perto da pauta no texto (ex.: “7ª Turma Recursal de São Paulo”)
+const SUG_ORG_RE = /(?:\b\d{1,2}\s*[ªaº°]?\s*)?\b(?:Turma Recursal|Turma|C[âa]mara|Se[çc][ãa]o(?! Judici)|Plen[áa]rio|[ÓO]rg[ãa]o Especial|Col[ée]gio Recursal)\b[^\n.;,()]{0,60}/i;
+function sugOrgaoJulg(it){
+  const limpa = s => s.split(/\s+(?:na|no|em|para|que|a ser|sess[aã]o|realizad\w*|julgamento|com|pel[ao]|nos termos|fica|ficam|intima\w*|processo|autos)\b/i)[0].replace(/\s+/g, ' ').trim();
+  const o = String(it.orgao || '').match(SUG_ORG_RE); if(o) return limpa(o[0]);
+  const txt = String(it.texto || '').replace(/\s+/g, ' '), k = txt.search(/pauta/i); if(k < 0) return '';
+  const m = txt.slice(Math.max(0, k - 300), k + 700).match(SUG_ORG_RE); return m ? limpa(m[0]) : ''; }
 function proximoDiaUtil(d, fed){ let x = addDays(d, 1); while(!isBusiness(x, false, fed)) x = addDays(x, 1); return x; }
 function sugerirPrazo(it){
   const d = digits(it.numero), fed = ehFederal(it.numero), trab = d.length === 20 && d[13] === '5';
@@ -58,7 +65,7 @@ function sugerirPrazo(it){
   // processo incluído em pauta: compromisso “Sessão de julgamento” (aparece em ⚖️ Aguardando julgamento no Início)
   const pa = sugPauta(t, it.data);
   if(pa){ Object.assign(r, {ato:'Processo incluído em pauta de julgamento', tipo:'Audiência', subtipo:'Sessão de julgamento', titulo:'Sessão de julgamento' + (pa.virtual ? ' (virtual)' : ''),
-      data:pa.data, dataFim:pa.dataFim, hora:pa.hora, modalidade:pa.virtual ? 'Online' : '', pauta:true, fundamento:'data da sessão indicada na publicação — conferir e, se for o caso, preparar memoriais / sustentação oral'});
+      data:pa.data, dataFim:pa.dataFim, hora:pa.hora, modalidade:pa.virtual ? 'Online' : '', orgaoJulg:sugOrgaoJulg(it), pauta:true, fundamento:'data da sessão indicada na publicação — conferir e, se for o caso, preparar memoriais / sustentação oral'});
     return r; }
   // audiência ou perícia designada: compromisso na data marcada
   const ma = t.match(/(audiencia|pericia)[^.;]{0,260}?(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[^0-9]{0,20}?(\d{1,2})\s*(?:h|:)\s*(\d{2})?)?/);
@@ -115,7 +122,7 @@ function sugestaoObs(it, s){
     + `Regra: ${s.fundamento}.\nPrazo sugerido automaticamente pelo sistema (sem IA) — CONFERIR. Feriados locais considerados só se cadastrados no calendário${s.fed ? '; feriados da Justiça Federal considerados' : ''}.`;
 }
 function sugestaoRegistro(it, s, pr){
-  const rec = {titulo:s.titulo, tipo:s.tipo, subtipo:s.subtipo, data:s.data, hora:s.hora, ...(s.dataFim ? {dataFim:s.dataFim} : {}), ...(s.modalidade ? {modalidade:s.modalidade} : {}), contatoCom:'', processoId:pr?.id || '', pessoaId:pr?.clienteId || '', situacao:'Pendente', concluido:false, obs:sugestaoObs(it, s)};
+  const rec = {titulo:s.titulo, tipo:s.tipo, subtipo:s.subtipo, data:s.data, hora:s.hora, ...(s.dataFim ? {dataFim:s.dataFim} : {}), ...(s.modalidade ? {modalidade:s.modalidade} : {}), ...(s.orgaoJulg ? {orgaoJulg:s.orgaoJulg} : {}), contatoCom:'', processoId:pr?.id || '', pessoaId:pr?.clienteId || '', situacao:'Pendente', concluido:false, obs:sugestaoObs(it, s)};
   if(rec.tipo === 'Prazo processual' && rec.data) rec.dataFatal = rec.data;
   rec.coluna = colunaAuto(rec); return rec;
 }
@@ -123,7 +130,7 @@ const sugDataTxt = (d, h) => d ? `${parseD(d).toLocaleDateString('pt-BR', {weekd
 function sugestaoHtml(it){
   const s = sugerirPrazo(it);
   if(s.soAndamento) return `<div class="sugPz neutro">💡 <b>Sugestão:</b> ${esc(s.ato)} → só registrar o andamento, sem prazo.</div>`;
-  const qd = s.pauta ? `⚖️ ${esc(s.titulo)}: <b>${sugDataTxt(s.data, s.hora)}${s.dataFim ? ' a ' + sugDataTxt(s.dataFim) : ''}</b> → entra em “Aguardando julgamento”`
+  const qd = s.pauta ? `⚖️ ${esc(s.titulo)}: <b>${sugDataTxt(s.data, s.hora)}${s.dataFim ? ' a ' + sugDataTxt(s.dataFim) : ''}</b>${s.orgaoJulg ? ' · ' + esc(s.orgaoJulg) : ''} → entra em “Aguardando julgamento”`
     : s.tipo === 'Audiência' || s.tipo === 'Perícia' ? `${s.tipo === 'Audiência' ? '⚖️' : '🔬'} ${esc(s.titulo)} em <b>${sugDataTxt(s.data, s.hora)}</b>`
     : `${esc(s.ato)} → <b>${esc(s.titulo.replace(/^conferir – /, ''))}</b>${s.dias && !/dias|horas/.test(s.titulo) ? ` — ${s.dias} dia(s) ${s.contagem === 'c' ? 'corridos' : 'úteis'}` : ''} → ${s.tipo === 'Tarefa' ? 'até' : 'vence'} <b>${sugDataTxt(s.data)}</b>`;
   return `<div class="sugPz ${s.urgente ? 'urg' : ''}">💡 <b>Prazo sugerido:</b> ${qd} <span class="muted">(conferir${s.fed ? ' · feriados da Justiça Federal considerados' : ''})</span></div>`;

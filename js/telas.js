@@ -188,7 +188,7 @@ function julgLista(){ return memo('julgLista', () => { const c = painelCfg(), si
     const desde = pr.situacaoDesde || julgDesdeAnd(pr); out.push({tipo:'concl', proc:pr, desde, ord:'1' + (desde || '9')}); });
   return out.sort((a, b) => a.ord.localeCompare(b.ord)); }); }
 function julgItem(x, lim){
-  const t = today(), pr = x.proc, org = esc(pr.vara || pr.tribunal || '');
+  const t = today(), pr = x.proc, org = esc((x.tipo === 'pauta' && x.sess.orgaoJulg) || pr.vara || pr.tribunal || '');   // sessão: a turma/órgão dela; senão a vara do processo
   let tag, linha, cls = '';
   if(x.tipo === 'pauta'){ const s = x.sess, fim = s.dataFim && s.dataFim > s.data ? s.dataFim : s.data, per = fmtD(s.data) + (fim !== s.data ? ' a ' + fmtD(fim) : '');
     tag = '<span class="tag warn">⚖️ Em pauta</span>';

@@ -165,7 +165,7 @@ function cmpFichaHtml(lista){
     const tests = pr && (ehAud(p) || p.tipo === 'Audiência') ? (pr.testemunhas || []).filter(t => !['Dispensada', 'Substituída'].includes(t.situacao)) : [];
     return `<section class="ficha">${cab}<h1>${esc(p.tipo || 'Compromisso')}${p.subtipo ? ' — ' + esc(p.subtipo) : ''}</h1><div class="sub">${esc(p.titulo || '')}</div>
       ${bloco('📅 Compromisso', L('Data / hora', quando) + L('Prazo fatal', p.dataFatal ? `<b>${fmtD(p.dataFatal)}</b>` : '') + L('Modalidade', esc(p.modalidade || '')) + L('Plataforma', esc(p.plataforma || ''))
-        + L('Local', esc(p.local || '')) + L('Sala / andar', esc(p.sala || '')) + L('Link', esc(p.audLink || '')) + L('ID da sala', esc(p.audId || '')) + L('Senha', esc(p.audSenha || ''))
+        + L('Turma / órgão julgador', esc(p.orgaoJulg || '')) + L('Local', esc(p.local || '')) + L('Sala / andar', esc(p.sala || '')) + L('Link', esc(p.audLink || '')) + L('ID da sala', esc(p.audId || '')) + L('Senha', esc(p.audSenha || ''))
         + L('Situação', esc(p.situacao || (p.concluido ? 'Realizado' : 'Pendente'))) + L('Observações', p.obs ? nl2br(p.obs) : ''))}
       ${pr ? bloco(pr.servico ? '🧰 Serviço' : '📁 Processo', L('Pasta', procCode(pr) ? `<b>${esc(procCode(pr))}</b>` : '') + L('Número', pr.numero ? `<b>${esc(pr.numero)}</b>` : '') + L(pr.servico ? 'Serviço' : 'Ação', esc(pr.titulo || pr.tipoServico || ''))
         + L(coClientes(pr).length ? 'Clientes' : 'Cliente', [pr.clienteId, ...coClientes(pr).map(x => x.pessoaId)].map(pessoaTxt).join('<br>') + (pr.posicao ? ` (${esc(pr.posicao)})` : '')) + L(`Polo ativo (${pluralPolo(np.ativo)})`, polo('ativo')) + L(`Polo passivo (${pluralPolo(np.passivo)})`, polo('passivo'))

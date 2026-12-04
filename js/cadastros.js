@@ -439,6 +439,7 @@ function formPrazo(p = {}, depois){
       {k:'plataforma', label:'Plataforma', type:'select', options:() => L('plataformaAud'), lista:'plataformaAud', emptyLabel:'—'},
       {k:'local', label:'Local / link', type:'combo', options:() => [...new Set(db.prazos.map(x => x.local).filter(Boolean))].slice(-60), full:true},
       {k:'sala', label:'Sala / andar', ph:'Ex.: Sala 3 — 2º andar'},
+      {k:'orgaoJulg', label:'Turma / órgão julgador da sessão', ph:'Ex.: 7ª Turma Recursal de SP'},
       {k:'audLink', label:'Link da audiência', full:true, ph:'https://…'},
       {k:'audId', label:'ID da reunião / sala virtual'},
       {k:'audSenha', label:'Senha'},
@@ -470,9 +471,10 @@ function formPrazo(p = {}, depois){
       const lbLocal = f.querySelector('label[for=f_local]');
       const upd = () => { ['hora','horaFim'].forEach(n => { const el = f.elements[n]; if(el) el.closest('.fld').style.visibility = di.checked ? 'hidden' : ''; });
         const aud = ehAud({tipo:f.elements.tipo.value}), onl = aud && f.elements.modalidade.value === 'Online';   // audiência: campos de presencial × online
+        showFld('orgaoJulg', ehSessaoJulg({subtipo:f.elements.subtipo?.value, titulo:f.elements.titulo.value}) || !!f.elements.orgaoJulg?.value);   // só na sessão de julgamento (quadro ⚖️ Aguardando julgamento)
         showFld('modalidade', aud); ['plataforma', 'audLink', 'audId', 'audSenha'].forEach(n => showFld(n, onl)); showFld('sala', aud && !onl); showFld('local', !onl);
         if(lbLocal) lbLocal.textContent = aud ? 'Endereço do local (fórum / vara)' : 'Local / link'; showFld('dataFatal', !aud); const ct = !!(f.elements.contatoCom?.value || (f.elements.tipo.value === 'Retorno ao cliente') || p.leadId); showFld('lembrete', !ct); showFld('lembGcal', ct); const r = sit.value === 'Redesignado' && p.situacao !== 'Redesignado'; showFld('novaData', r); showFld('novaHora', r && !di.checked); };
-      di.addEventListener('change', upd); sit.addEventListener('change', upd); f.elements.modalidade.addEventListener('change', upd); f.elements.tipo.addEventListener('change', upd); f.elements.contatoCom?.addEventListener('change', upd); upd();
+      di.addEventListener('change', upd); sit.addEventListener('change', upd); f.elements.modalidade.addEventListener('change', upd); f.elements.tipo.addEventListener('change', upd); f.elements.subtipo?.addEventListener('change', upd); f.elements.titulo.addEventListener('change', upd); f.elements.contatoCom?.addEventListener('change', upd); upd();
       f.elements.data.addEventListener('change', () => { const df = f.elements.dataFim; if(!df.value || df.value < f.elements.data.value) df.value = f.elements.data.value; });
       // checklist
       const box = f.querySelector('#ckBox'), row = c => `<div class="ckRow" style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" class="ckOk" ${c.ok ? 'checked' : ''}><input class="ckT" value="${esc(c.t)}" style="flex:1"><button type="button" class="mini ckUp" title="Subir">▲</button><button type="button" class="mini ckDel" title="Remover">✕</button></div>`;
