@@ -48,7 +48,7 @@ function lembQuando(p, l){ if(!p.data) return null; const [hh, mm] = String(p.ho
 const lembData = (p, l) => { const d = lembQuando(p, l); return d ? isoDate(d) : ''; };
 function lembDestinos(p, l){
   const out = [], pr = byId('processos', p.processoId), cli = byId('pessoas', p.pessoaId || pr?.clienteId), add = (x, papel) => { if(x && !out.some(o => o.id === x.id)) out.push({id:x.id, nome:x.nome, tel:telDe(x), email:x.email || '', papel}); };
-  if((l.para || []).includes('cliente')) add(cli, 'cliente');
+  if((l.para || []).includes('cliente')){ add(cli, 'cliente'); if(pr && (!p.pessoaId || p.pessoaId === pr.clienteId)) coClientes(pr).forEach(x => add(byId('pessoas', x.pessoaId), 'cliente')); }
   if((l.para || []).includes('testemunhas') && pr) (pr.testemunhas || []).forEach(t => add(byId('pessoas', t.pessoaId), 'testemunha'));
   if((l.para || []).includes('eu')){ const eu = euMesmo(); if(eu) add(eu, 'eu'); }
   (l.outros || []).forEach((o, i) => { if(o.nome || o.tel || o.email) out.push({id:i ? 'o' + i + ':' + digits(o.tel || o.email || o.nome) : 'o0', nome:o.nome || 'contato', tel:o.tel || '', email:o.email || '', papel:'outro'}); });

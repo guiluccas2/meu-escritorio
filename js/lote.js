@@ -25,7 +25,7 @@ const LOTE = {
       {k:'clienteId', t:'Cliente responsável', op:() => pessoasOpts()},
       ...camposDe('processo').map(c => ({k:'extra.' + c.id, t:c.titulo + ' (personalizado)', cp:c}))],
     tags:'proc',
-    colunas:[['Pasta', p => procCode(p)], ['Ação / assunto', p => p.titulo], ['Número', p => p.numero], ['Cliente', p => pessoaNome(p.clienteId)], ['Parte contrária', p => nomesContrarios(p).join(', ')],
+    colunas:[['Pasta', p => procCode(p)], ['Ação / assunto', p => p.titulo], ['Número', p => p.numero], ['Cliente', p => nomesClientes(p)], ['Parte contrária', p => nomesContrarios(p).join(', ')],
       ['Área', p => p.area], ['Tribunal / vara', p => [p.tribunal, p.vara, p.comarca].filter(Boolean).join(' · ')], ['Status', p => p.status], ['Fase', p => p.fase], ['Situação', p => p.situacaoProc],
       ['Último andamento', p => { const u = ultAndamento(p); return u ? fmtD(u) + ' (' + fmtTempo(u) + ')' : ''; }], ['Tags', p => tagsDe(p).map(t => t.nome).join(', ')]]},
   pessoas:{um:'pessoa', varios:'pessoas', rota:'#/pessoa/', nome:p => p.nome,

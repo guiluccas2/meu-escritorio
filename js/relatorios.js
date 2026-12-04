@@ -72,7 +72,7 @@ REL_FONTES.dre = () => { const t = today(), [de, ate] = REL.per === 'ano' ? [REL
 REL_FONTES.horas = () => { const l = window._horasList || [];
   return {titulo:'Horas trabalhadas', sub:`${l.length} lançamento(s) · total ${fmtMin(sum(l.map(h => h.min || 0)))}`, linhas:l, colunas:[['Data', h => fmtD(h.data)], ['Início', h => h.ini || ''], ['Fim', h => h.fim || ''], ['Duração', h => fmtMin(h.min || 0)], ['Atividade', h => h.atividade || ''],
     ['Cliente', h => rNome(h.pessoaId || byId('processos', h.processoId)?.clienteId)], ['Processo / serviço', h => rProc(h.processoId)], ['Descrição', h => h.descricao || h.obs || ''], ['Faturável', h => tsFat(h) ? 'sim' : 'não']]}; };
-REL_FONTES.honor = () => ({titulo:'Honorários contratados', sub:'processos e serviços', linhas:honContratadosLinhas(), colunas:[['Pasta', x => procCode(x.p)], ['Tipo', x => x.p.servico ? 'Serviço' : 'Processo'], ['Título', x => x.p.titulo || x.p.tipoServico || ''], ['Cliente', x => rNome(x.p.clienteId)], ['Área', x => x.p.area || ''],
+REL_FONTES.honor = () => ({titulo:'Honorários contratados', sub:'processos e serviços', linhas:honContratadosLinhas(), colunas:[['Pasta', x => procCode(x.p)], ['Tipo', x => x.p.servico ? 'Serviço' : 'Processo'], ['Título', x => x.p.titulo || x.p.tipoServico || ''], ['Cliente', x => x.p.servico ? rNome(x.p.clienteId) : nomesClientes(x.p)], ['Área', x => x.p.area || ''],
   ['Status do processo / serviço', x => x.p.servico ? x.p.statusServ || '' : x.p.status || ''], ['Honorários', x => x.txt], ['Situação', x => x.sit], ['Valor apurado / lançado', x => x.valor || '', 'n'], ['Recebido', x => x.rec || '', 'n']]});
 REL_FONTES.pasta = () => { const pid = MOV.cli; if(!pid) return null; const ls = db.financeiro.filter(l => (l.pessoaId === pid || byId('processos', l.processoId)?.clienteId === pid) && (!MOV.proc || l.processoId === MOV.proc) && !l.partId && !l.partDe && ambDe(l) === 'esc' && contaDe(l)?.chave !== 'hon_sucumb')
     .sort((a, b) => (a.pagoEm || a.vencimento || '9').localeCompare(b.pagoEm || b.vencimento || '9'));
@@ -110,7 +110,7 @@ function andPeriodoFonte(){
     .filter(x => x.p && !x.p.servico && (!AND_P.area || x.p.area === AND_P.area) && (AND_P.status === 'todos' || (AND_P.status === 'ativos' ? !INATIVOS.includes(x.p.status) : x.p.status === AND_P.status)))
     .sort((x, y) => cmpPasta(byId('pessoas', x.p.clienteId)?.pasta, byId('pessoas', y.p.clienteId)?.pasta) || (parseInt(x.p.seq, 10) || 0) - (parseInt(y.p.seq, 10) || 0) || x.a.data.localeCompare(y.a.data));
   return {titulo:'Andamentos do período', sub:`${fmtD(de)} a ${fmtD(ate)} · ${ls.length} andamento(s) em ${new Set(ls.map(x => x.p.id)).size} processo(s)${AND_P.area ? ' · ' + AND_P.area : ''}${AND_P.tipo ? ' · ' + AND_P.tipo : ''}`, linhas:ls,
-    colunas:[['Pasta', x => procCode(x.p)], ['Número', x => x.p.numero || ''], ['Ação', x => x.p.titulo || ''], ['Cliente', x => rNome(x.p.clienteId)], ['Data', x => fmtD(x.a.data)], ['Tipo', x => x.a.tipo || ''], ['Andamento', x => x.a.descricao || ''], ['Fase', x => x.p.fase || ''], ['Status', x => x.p.status || '']]};
+    colunas:[['Pasta', x => procCode(x.p)], ['Número', x => x.p.numero || ''], ['Ação', x => x.p.titulo || ''], ['Cliente', x => x.p.servico ? rNome(x.p.clienteId) : nomesClientes(x.p)], ['Data', x => fmtD(x.a.data)], ['Tipo', x => x.a.tipo || ''], ['Andamento', x => x.a.descricao || ''], ['Fase', x => x.p.fase || ''], ['Status', x => x.p.status || '']]};
 }
 function formAndPeriodo(){
   const t = today(); if(!AND_P.de){ AND_P.de = addDays(t, -30); AND_P.ate = t; }
@@ -159,7 +159,7 @@ function cmpFichaHtml(lista){
   const cab = typeof LOGO === 'string' && LOGO ? `<table class="cab"><tr><td><img src="${LOGO}" width="210" height="64" alt="Logo do escritório"></td><td class="cabD">Ficha do compromisso</td></tr></table>` : '';
   const ficha = p => {
     const pr = byId('processos', p.processoId), cliId = p.pessoaId || pr?.clienteId, np = pr ? nomesPolos(pr) : null, pc = pr ? poloCliente(pr) : '';
-    const polo = k => pr ? [...(pc === k ? [pessoaNome(pr.clienteId) + ' (cliente)'] : []), ...(pr.partes || []).filter(x => x.polo === k).map(x => pessoaNome(x.pessoaId))].filter(Boolean).map(esc).join('<br>') : '';
+    const polo = k => pr ? [...(pc === k ? [pessoaNome(pr.clienteId) + ' (cliente)'] : []), ...(pr.partes || []).filter(x => x.polo === k).map(x => pessoaNome(x.pessoaId) + (x.cliente ? ' (cliente)' : ''))].filter(Boolean).map(esc).join('<br>') : '';
     const quando = p.data ? `<b>${fmtD(p.data)}</b> (${new Date(p.data + 'T12:00').toLocaleDateString('pt-BR', {weekday:'long'})})${p.dataFim && p.dataFim !== p.data ? ' a ' + fmtD(p.dataFim) : ''}${horaTxt(p) ? ` · <b>${esc(horaTxt(p))}</b>` : ''}` : 'sem data';
     const ua = pr ? db.andamentos.filter(a => a.processoId === pr.id && a.data).sort(byAndDesc)[0] : null;
     const tests = pr && (ehAud(p) || p.tipo === 'Audiência') ? (pr.testemunhas || []).filter(t => !['Dispensada', 'Substituída'].includes(t.situacao)) : [];
@@ -168,7 +168,7 @@ function cmpFichaHtml(lista){
         + L('Local', esc(p.local || '')) + L('Sala / andar', esc(p.sala || '')) + L('Link', esc(p.audLink || '')) + L('ID da sala', esc(p.audId || '')) + L('Senha', esc(p.audSenha || ''))
         + L('Situação', esc(p.situacao || (p.concluido ? 'Realizado' : 'Pendente'))) + L('Observações', p.obs ? nl2br(p.obs) : ''))}
       ${pr ? bloco(pr.servico ? '🧰 Serviço' : '📁 Processo', L('Pasta', procCode(pr) ? `<b>${esc(procCode(pr))}</b>` : '') + L('Número', pr.numero ? `<b>${esc(pr.numero)}</b>` : '') + L(pr.servico ? 'Serviço' : 'Ação', esc(pr.titulo || pr.tipoServico || ''))
-        + L('Cliente', pessoaTxt(pr.clienteId) + (pr.posicao ? ` (${esc(pr.posicao)})` : '')) + L(`Polo ativo (${pluralPolo(np.ativo)})`, polo('ativo')) + L(`Polo passivo (${pluralPolo(np.passivo)})`, polo('passivo'))
+        + L(coClientes(pr).length ? 'Clientes' : 'Cliente', [pr.clienteId, ...coClientes(pr).map(x => x.pessoaId)].map(pessoaTxt).join('<br>') + (pr.posicao ? ` (${esc(pr.posicao)})` : '')) + L(`Polo ativo (${pluralPolo(np.ativo)})`, polo('ativo')) + L(`Polo passivo (${pluralPolo(np.passivo)})`, polo('passivo'))
         + L('Advogado contrário', esc(pr.advContrario || '')) + L('Área', esc(pr.area || '')) + L('Tribunal / órgão', esc(pr.tribunal || '')) + L('Vara / órgão', esc(pr.vara || '')) + L('Comarca', esc(pr.comarca || ''))
         + L('Sistema', esc(pr.sistema || '')) + L('Rito', esc(pr.rito || '')) + L('Fase', esc(pr.fase || '')) + L('Situação', esc(pr.situacaoProc || '')) + L('Distribuição', pr.dataDistribuicao ? fmtD(pr.dataDistribuicao) : '')
         + L('Valor da causa', pr.valorCausa ? money(pr.valorCausa) : '') + L('Último andamento', ua ? `${fmtD(ua.data)}${ua.tipo ? ' · ' + esc(ua.tipo) : ''} — ${esc(String(ua.descricao || '').replace(/\s+/g, ' ').slice(0, 300))}${String(ua.descricao || '').length > 300 ? '…' : ''}` : '') + L('Resumo', pr.resumo ? nl2br(pr.resumo) : ''))

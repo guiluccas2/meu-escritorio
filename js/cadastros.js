@@ -227,18 +227,19 @@ function formProc(p = {}, depois){
       c.addEventListener('change', () => { if(!p.id || c.value !== p.clienteId) sq.value = c.value ? nextSeq(c.value, p.id) : ''; else sq.value = p.seq || ''; });
       const rowHtml = x => `<div class="parte-row" style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap"><select class="pp" style="flex:2;min-width:200px"><option value="">— escolha a pessoa —</option>${opts(pessoasOpts(), x.pessoaId)}</select>
         <select class="pl" style="flex:1;min-width:190px">${opts(PAPEIS.map(({v, t}) => ({v, t})), x.polo)}</select>
-        <select class="pde" data-cur="${esc(x.representaId || '')}" style="flex:1;min-width:170px;display:none" title="Representa quem?"></select><button type="button" class="mini rm" title="Remover esta parte">✕</button></div>`;
+        <select class="pde" data-cur="${esc(x.representaId || '')}" style="flex:1;min-width:170px;display:none" title="Representa quem?"></select><label class="chk pcli" title="Esta parte também é cliente do escritório neste processo" style="align-self:center;white-space:nowrap"><input type="checkbox" class="pc"${x.cliente ? ' checked' : ''}> também é cliente</label><button type="button" class="mini rm" title="Remover esta parte">✕</button></div>`;
       const refreshDe = () => { const quem = [{v:c.value, t:pessoaNome(c.value) + ' (cliente)'}, ...[...box.querySelectorAll('.parte-row')].map(r => ({v:r.querySelector('.pp').value, t:pessoaNome(r.querySelector('.pp').value)}))].filter(o => o.v);
         box.querySelectorAll('.parte-row').forEach(r => { const pl = r.querySelector('.pl').value, de = r.querySelector('.pde'), me = r.querySelector('.pp').value;
-          de.style.display = pl === 'representante' ? '' : 'none';
+          de.style.display = pl === 'representante' ? '' : 'none'; r.querySelector('.pcli').style.display = pl === 'ativo' || pl === 'passivo' ? '' : 'none';
           const cur = de.value || de.dataset.cur; de.innerHTML = '<option value="">— representa quem? —</option>' + opts(quem.filter(o => o.v !== me), cur); }); };
-      box.addEventListener('change', refreshDe); c.addEventListener('change', refreshDe);
+      box.addEventListener('change', e => { if(e.target.classList.contains('pc') && e.target.checked){ const pc = poloCliente({posicao:pos.value}), pl = e.target.closest('.parte-row').querySelector('.pl'); if(pc) pl.value = pc; } refreshDe(); cliLine(); });
+      c.addEventListener('change', refreshDe);
       const addRow = x => { box.insertAdjacentHTML('beforeend', rowHtml({polo:poloOposto({posicao:pos.value}), ...x})); return box.lastElementChild; };
-      const cliLine = () => { const pc = poloCliente({posicao:pos.value});
-        f.querySelector('#cliLine').innerHTML = c.value ? `Cliente: <b>${esc(pessoaNome(c.value))}</b> — ${pc ? POLO_LBL[pc] + ' (' + esc(pos.value.toLowerCase()) + ')' : '<span class="muted">escolha a posição do cliente para definir o polo</span>'}. Inclua abaixo os demais autores, réus, representantes e outros participantes.` : '<span class="muted">Escolha o cliente acima. Inclua abaixo os demais autores, réus, representantes e outros participantes.</span>'; };
+      const cliLine = () => { const pc = poloCliente({posicao:pos.value}), cos = [...box.querySelectorAll('.parte-row')].filter(r => r.querySelector('.pc').checked && ['ativo', 'passivo'].includes(r.querySelector('.pl').value) && r.querySelector('.pp').value && r.querySelector('.pp').value !== c.value).map(r => pessoaNome(r.querySelector('.pp').value));
+        f.querySelector('#cliLine').innerHTML = c.value ? `${cos.length ? 'Clientes' : 'Cliente'}: <b>${esc(pessoaNome(c.value))}</b>${cos.length ? ' (principal: pasta e financeiro) e <b>' + cos.map(esc).join('</b>, <b>') + '</b>' : ''} — ${pc ? POLO_LBL[pc] + ' (' + esc(pos.value.toLowerCase()) + ')' : '<span class="muted">escolha a posição do cliente para definir o polo</span>'}. Inclua abaixo os demais autores, réus, representantes e outros participantes — marque “também é cliente” para quem o escritório também representa.` : '<span class="muted">Escolha o cliente acima. Inclua abaixo os demais autores, réus, representantes e outros participantes.</span>'; };
       (formCfg?.data?.partes || p.partes || []).forEach(x => addRow(x)); refreshDe();
       c.addEventListener('change', cliLine); pos.addEventListener('change', cliLine); cliLine();
-      box.addEventListener('click', e => { if(e.target.classList.contains('rm')){ e.target.closest('.parte-row').remove(); legado(); } });
+      box.addEventListener('click', e => { if(e.target.classList.contains('rm')){ e.target.closest('.parte-row').remove(); legado(); cliLine(); } });
       box.addEventListener('change', legado);
       f.querySelector('#addParte').onclick = () => addRow({}).querySelector('.pp').focus();
       const criar = nome => { const ex = db.pessoas.find(x => norm_s(x.nome).trim() === norm_s(nome).trim()); if(ex) return ex; const n = upsert('pessoas', {nome:nome.trim(), tipo:'Parte contrária'}); novasPessoas.add(n.id); return n; };
@@ -258,12 +259,13 @@ function formProc(p = {}, depois){
     },
     onSave: out => {
       const seen = new Set([out.clienteId]);
-      const partes = [...mForm.querySelectorAll('.parte-row')].map(r => { const o = {pessoaId:r.querySelector('.pp').value, polo:r.querySelector('.pl').value}; if(o.polo === 'representante' && r.querySelector('.pde').value) o.representaId = r.querySelector('.pde').value; return o; })
+      const partes = [...mForm.querySelectorAll('.parte-row')].map(r => { const o = {pessoaId:r.querySelector('.pp').value, polo:r.querySelector('.pl').value}; if(o.polo === 'representante' && r.querySelector('.pde').value) o.representaId = r.querySelector('.pde').value; if((o.polo === 'ativo' || o.polo === 'passivo') && r.querySelector('.pc').checked) o.cliente = true; return o; })
         .filter(x => x.pessoaId && !seen.has(x.pessoaId) && seen.add(x.pessoaId));
       if('modeloHon' in out){ const m = modeloPorId(out.modeloHon); delete out.modeloHon;
         if(m) out.contrato = {data:today(), obs:'', itens:m.itens.map(it => ({...it, id:uid(), status:'pendente'}))}; }
       const pcN = poloCliente(out);
-      partes.forEach(x => { if(novasPessoas.has(x.pessoaId)){ const ps = byId('pessoas', x.pessoaId); if(ps) ps.tipo = TIPO_POR_PAPEL[x.polo] || (x.polo === 'ativo' || x.polo === 'passivo' ? (pcN && x.polo === pcN ? 'Cliente' : 'Parte contrária') : 'Outro'); } });
+      partes.forEach(x => { if(novasPessoas.has(x.pessoaId)){ const ps = byId('pessoas', x.pessoaId); if(ps) ps.tipo = TIPO_POR_PAPEL[x.polo] || (x.polo === 'ativo' || x.polo === 'passivo' ? (x.cliente || (pcN && x.polo === pcN) ? 'Cliente' : 'Parte contrária') : 'Outro'); } });
+      partes.forEach(x => { const ps = x.cliente && byId('pessoas', x.pessoaId); if(ps && ps.tipo === 'Parte contrária') ps.tipo = 'Cliente'; });   // marcada “também é cliente”
       if(!out.principalId) out.tipoVinculo = '';
       out.tags = tagsLer(mForm); out.marcos = marcosLer(mForm);
       const r = upsert('processos', {...p, ...out, partes}); toast('Salvo'); if(depois) depois(r); else if(!p.id) go('#/processo/' + r.id);

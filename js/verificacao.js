@@ -41,6 +41,10 @@ VINCULOS.verificar.push(() => {
     .map(([c, f, alvo]) => ({c, f, ls:db[c].filter(x => x[f] && !existe(alvo, x[f]))})).filter(x => x.ls.length);
   if(orf.length){ VER_CORRIGIR.orfaos = () => { let n = 0; orf.forEach(({c, f, ls}) => ls.forEach(x => { const r = byId(c, x.id); if(r){ r[f] = ''; n++; } })); return n; };
     add({area:'🔗 Ligações', titulo:`${sum(orf.map(x => x.ls.length))} registro(s) ligados a cadastros que não existem mais`, txt:orf.map(x => `${NOMES_COL[x.c] || x.c} → ${NOMES_COL[x.f === 'clienteId' || x.f === 'pessoaId' ? 'pessoas' : 'processos']}: ${x.ls.length}`).join(' · '), corrigir:'orfaos', grave:orf.some(x => x.c === 'prazos' || x.c === 'processos')}); }
+  // 3b. clientes adicionais do processo (parte marcada “também é cliente”) cujo cadastro não existe mais
+  const coOrf = db.processos.filter(p => (p.partes || []).some(x => x.cliente && x.pessoaId && !existe('pessoas', x.pessoaId)));
+  if(coOrf.length){ VER_CORRIGIR.coCliOrf = () => { let n = 0; coOrf.forEach(p => { const r = byId('processos', p.id); if(!r) return; const a = r.partes.length; r.partes = r.partes.filter(x => !(x.cliente && x.pessoaId && !existe('pessoas', x.pessoaId))); n += a - r.partes.length; }); return n; };
+    add({area:'🔗 Ligações', titulo:`${coOrf.length} processo(s) com cliente adicional cujo cadastro foi excluído`, txt:coOrf.slice(0, 4).map(p => procLabel(p)).join(' · '), corrigir:'coCliOrf', grave:true}); }
   // 4. lembretes e tarefas de preparação desencontrados
   const lembOrf = [], filhosOrf = [];
   db.prazos.forEach(p => (p.lembretes || []).forEach(l => { if(l.tarefaId && !existe('prazos', l.tarefaId)) lembOrf.push([p.id, l.id]); }));

@@ -402,12 +402,17 @@ function abaTestemunhas(p){
 const SISTEMAS = ['PJe','PJe — Justiça do Trabalho','eproc','e-SAJ','Projudi','SEEU','e-STJ','e-STF (Peticionamento)','Creta','Tucujuris','PROCON / Administrativo','SEI','Físico (autos em papel)','Outro'];
 const pessoasOpts = () => [...db.pessoas].sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(p => ({v:p.id, t:p.nome + (p.pasta ? ` — pasta ${p.pasta}` : '') + (p.tipo && p.tipo !== 'Cliente' ? ` (${p.tipo})` : '')}));
 const envolve = (p, pid) => !!pid && (p.clienteId === pid || (p.partes || []).some(x => x.pessoaId === pid) || (p.testemunhas || []).some(x => x.pessoaId === pid));
-const contrarias = p => { const pc = poloCliente(p); return (p.partes || []).filter(x => (x.polo === 'ativo' || x.polo === 'passivo') && (!pc || x.polo !== pc)); };
+const contrarias = p => { const pc = poloCliente(p); return (p.partes || []).filter(x => (x.polo === 'ativo' || x.polo === 'passivo') && !x.cliente && (!pc || x.polo !== pc)); };
+// mais de um cliente no processo: o principal (clienteId = pasta, numeração, Drive, financeiro) + partes marcadas “cliente” (x.cliente) no polo do cliente
+const coClientes = p => (p?.partes || []).filter(x => x.cliente && x.pessoaId && (x.polo === 'ativo' || x.polo === 'passivo') && x.pessoaId !== p.clienteId);
+const clientesDoProc = p => [...new Set([p?.clienteId, ...coClientes(p).map(x => x.pessoaId)].filter(Boolean))];
+const nomesClientes = p => clientesDoProc(p).map(pessoaNome).filter(Boolean).join(', ');
 const nomesContrarios = p => contrarias(p).map(x => pessoaNome(x.pessoaId)).filter(Boolean);
 const nomesPartes = p => [...(p.partes || []), ...(p.testemunhas || [])].map(x => pessoaNome(x.pessoaId)).join(' | ');
 function papelNoProcesso(p, pid){
   if(p.clienteId === pid) return 'cliente';
   const x = (p.partes || []).find(y => y.pessoaId === pid); if(!x) return (p.testemunhas || []).some(y => y.pessoaId === pid) ? 'testemunha' : '';
+  if(x.cliente && (x.polo === 'ativo' || x.polo === 'passivo')) return 'cocliente';
   if(x.polo !== 'ativo' && x.polo !== 'passivo') return x.polo || 'outro';
   const pc = poloCliente(p); return pc && x.polo === pc ? 'litisconsorte' : 'contraria';
 }

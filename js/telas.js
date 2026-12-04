@@ -639,8 +639,8 @@ VIEWS.pessoa = id => {
   const convs = db.conversas.filter(c => c.pessoaId === id).sort(byDateDesc('dataHora'));
   const servs = db.processos.filter(x => x.servico && x.clienteId === id).sort((a, b) => (parseInt(a.seqServ, 10) || 0) - (parseInt(b.seqServ, 10) || 0));
   const procs = db.processos.filter(x => !x.servico && envolve(x, id))
-    .sort((a, b) => ((a.clienteId === id ? 0 : 1) - (b.clienteId === id ? 0 : 1)) || ((parseInt(a.seq, 10) || 999) - (parseInt(b.seq, 10) || 999)));
-  const prz = db.prazos.filter(x => !x.concluido && (x.pessoaId === id || [...procs, ...servs].some(pr => pr.id === x.processoId && pr.clienteId === id))).sort(byDateAsc('data'));
+    .sort((a, b) => ((clientesDoProc(a).includes(id) ? 0 : 1) - (clientesDoProc(b).includes(id) ? 0 : 1)) || ((parseInt(a.seq, 10) || 999) - (parseInt(b.seq, 10) || 999)));
+  const prz = db.prazos.filter(x => !x.concluido && (x.pessoaId === id || [...procs, ...servs].some(pr => pr.id === x.processoId && clientesDoProc(pr).includes(id)))).sort(byDateAsc('data'));
   const fin = db.financeiro.filter(l => l.pessoaId === id).sort(byDateAsc('vencimento')), avulsos = fin.filter(l => !l.acordoId);
   const acs = db.acordos.filter(a => a.pessoaId === id).sort(byDateDesc('data'));
   const lead = db.leads.find(l => l.pessoaId === id);
@@ -671,6 +671,7 @@ VIEWS.pessoa = id => {
         ${procs.map(pr => `<div class="li"><div class="grow">${pr.clienteId === id && procCode(pr) ? `<span class="tag warn">${esc(procCode(pr))}</span> ` : ''}<b><a href="#/processo/${pr.id}">${esc(pr.titulo || 's/ título')}</a></b> <span class="tag ${INATIVOS.includes(pr.status) ? 'grey' : 'ok'}">${esc(pr.status || '')}</span>
           ${pr.clienteId === id && contratoResumo(pr) ? `<div class="sub">💰 ${esc(contratoResumo(pr))}</div>` : ''}<div class="sub">${esc(pr.numero || 's/ nº')}${(() => { const pp = papelNoProcesso(pr, id), cn = esc(pessoaNome(pr.clienteId));
             if(pp === 'cliente') return nomesContrarios(pr).length ? ' · x ' + esc(nomesContrarios(pr).join(', ')) : '';
+            if(pp === 'cocliente') return ' · <b>cliente</b> (com ' + cn + ')' + (nomesContrarios(pr).length ? ' · x ' + esc(nomesContrarios(pr).join(', ')) : '');
             const xr = (pr.partes || []).find(y => y.pessoaId === id), de = xr && xr.polo === 'representante' && xr.representaId ? ' de ' + esc(pessoaNome(xr.representaId)) : '';
             if(pp === 'testemunha'){ const tt = (pr.testemunhas || []).find(y => y.pessoaId === id); return ` · <b>testemunha</b>${tt?.arroladaPor ? ' (arrolada por: ' + esc(tt.arroladaPor.toLowerCase()) + ')' : ''} — cliente: ${cn}`; }
             return ' · <b>' + ({contraria:'parte contrária', litisconsorte:'litisconsorte do cliente'}[pp] || esc((POLO_LBL[pp] || 'participante').toLowerCase())) + de + '</b> (cliente: ' + cn + ')'; })()}${pr.dataInicio && pr.clienteId === id ? ' · desde ' + fmtD(pr.dataInicio) : ''}</div></div></div>`).join('') || '<div class="empty">Nenhum processo.</div>'}</div>
@@ -744,10 +745,10 @@ VIEWS.processo = id => {
     ${(() => { const pp = byId('processos', p.principalId); return pp ? info('🔗 Vinculado a', `<a href="#/processo/${pp.id}">${esc(procLabel(pp))}</a> <span class="tag">${esc(p.tipoVinculo || 'vinculado')}</span>`) : ''; })()}
     ${(() => { const vs = procVinculados(id); return info('🔗 Processos vinculados', (vs.map(v => `<div><a href="#/processo/${v.id}">${esc(procLabel(v))}</a> <span class="tag">${esc(v.tipoVinculo || 'vinculado')}</span> <span class="tag ${INATIVOS.includes(v.status) ? 'grey' : 'ok'}">${esc(v.status || '')}</span></div>`).join('')) + `<a href="#" class="small" data-act="newProcVinc" data-id="${id}">+ novo processo vinculado</a>`, true); })()}
     ${info('Pasta', code ? `<b>${esc(code)}</b> <span class="muted small">(pasta ${esc(code.split('.')[0])}, ${esc(p.seq)}º processo)</span>` : '')}${info('Início da atuação', p.dataInicio ? fmtD(p.dataInicio) : '')}
-    ${info('Cliente', linkP(p.clienteId) + (p.posicao ? ` <span class="muted small">(${esc(p.posicao)})</span>` : '') + repSub(p.clienteId))}
+    ${info(coClientes(p).length ? 'Clientes' : 'Cliente', linkP(p.clienteId) + (p.posicao ? ` <span class="muted small">(${esc(p.posicao)})</span>` : '') + repSub(p.clienteId) + coClientes(p).map(x => '<br>' + linkP(x.pessoaId) + repSub(x.pessoaId)).join(''))}
     ${(() => { const pc = poloCliente(p), lista = polo => { const arr = [];
         if(pc === polo) arr.push(linkP(p.clienteId) + ' <span class="tag">cliente</span>' + repProcSub(p, p.clienteId));
-        (p.partes || []).filter(x => x.polo === polo).forEach(x => arr.push(linkP(x.pessoaId) + (pc && pc === polo ? ' <span class="tag grey">litisconsorte</span>' : '') + repProcSub(p, x.pessoaId)));
+        (p.partes || []).filter(x => x.polo === polo).forEach(x => arr.push(linkP(x.pessoaId) + (x.cliente ? ' <span class="tag">cliente</span>' : pc && pc === polo ? ' <span class="tag grey">litisconsorte</span>' : '') + repProcSub(p, x.pessoaId)));
         return arr.join('<br>'); };
       const outros = (p.partes || []).filter(x => x.polo !== 'ativo' && x.polo !== 'passivo')
         .map(x => `${linkP(x.pessoaId)} <span class="tag grey">${esc(POLO_LBL[x.polo] || 'participante')}${x.polo === 'representante' && x.representaId ? ' de ' + esc(pessoaNome(x.representaId)) : ''}</span>`).join('<br>');
