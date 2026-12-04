@@ -183,13 +183,18 @@ function pubUrlCortada(prev, cur){
   if(!tk || /^[-–—•(]/.test(tk) || /^[A-ZÀ-Ú]?[a-zà-úç]+[,.;:!?)]?$/.test(tk) && !/[\/?=&\-_.%#]$/.test(m[0])) return false;   // palavra comum: é texto, não resto do link
   return /[\d\/?=&%_\-.#]/.test(tk) || /[a-z][A-Z]/.test(tk) || /[\/?=&\-_.%#]$/.test(m[0]);
 }
+// também vale para o inteiro teor das movimentações trazidas pelo navegador (PJe): além das quebras a cada ~65 letras, o PDF do
+// tribunal às vezes chega com UMA palavra por linha (“Senha:\n4vt,\ncom\nutilização…”) → palavra solta continua a frase anterior.
+// Mantém a quebra: itens (“1-”, “a)”, “•”), campos do cabeçalho (“AUTOR:”, “Órgão Julgador de Origem:”) e linha só em maiúsculas (título; texto todo em maiúsculas só se a anterior for curta)
 function pubFluido(t){
   const ls = String(t || '').split('\n'), lens = ls.map(l => l.trim().length).filter(n => n);
   if(lens.length < 4) return String(t || '');
   let max = 0; lens.forEach(n => { if(n > max) max = n; }); if(max > 160) return String(t || '');
-  const lim = Math.max(30, Math.round(max * .6)), item = /^([-•*–]\s|\d{1,2}[.)]\s|[a-z][.)]\s)/;
+  const lim = Math.max(30, Math.round(max * .6)), item = /^([-•*–]\s|\d{1,2}\s?[.)\-–]\s|[a-z][.)]\s)/,
+    campo = /^[A-ZÀ-Ú][^\s:]*(\s[^\s:]+){0,3}\s?:\s/, caixaAlta = s => /[A-ZÀ-Ú]/.test(s) && !/[a-zà-ÿ]/.test(s);
   return ls.reduce((o, l, i) => { if(!i) return l; const prev = ls[i - 1].trim(), cur = l.trim();
-    if(!(prev.length >= lim && cur && !item.test(cur))) return o + '\n' + l;
+    const solta = cur && !/\s/.test(cur) && prev && !/[.!?]$/.test(prev) && !/^https?:/i.test(cur);   // palavra sozinha na linha: resto da frase
+    if(!cur || !prev || item.test(cur) || campo.test(cur) || caixaAlta(cur) && (!solta || caixaAlta(prev)) && (!caixaAlta(prev) || prev.length < max * .85) || !(prev.length >= lim || solta)) return o + '\n' + l;
     return o + (pubUrlCortada(prev, cur) ? '' : ' ') + cur; }, '');   // endereço cortado no fim da linha: junta sem espaço
 }
 // um registro com defeito não pode derrubar a tela inteira (a aba das lidas não abria por causa de uma publicação sem data)
@@ -219,7 +224,7 @@ function pubItem(it){
 }
 function movLinha(it){
   const nova = it.status === 'nova';
-  return `<div class="li"><div style="min-width:78px"><b>${fmtD(it.data)}</b><div><span class="tag ${/^PUSH|^Tribunal/.test(it.fonte) ? 'ok' : 'grey'}" title="Origem">${esc(/^PUSH/.test(it.fonte) ? 'PUSH' : it.fonte || 'DataJud')}</span></div></div><div class="grow"><b>${esc(it.titulo)}</b>${it.hora ? ` <span class="sub">às ${esc(it.hora)}</span>` : ''}${it.texto && it.fonte === 'Tribunal' ? `<div class="tl-body clamp small" style="margin-top:4px">${nl2br(it.texto)}</div><button class="verMais" data-act="verMais">ver mais ▾</button>` : it.texto ? ` <span class="sub">— ${esc(it.texto)}</span>` : ''}${it.orgao ? `<div class="sub">${esc(it.orgao)}</div>` : ''}</div>
+  return `<div class="li"><div style="min-width:78px"><b>${fmtD(it.data)}</b><div><span class="tag ${/^PUSH|^Tribunal/.test(it.fonte) ? 'ok' : 'grey'}" title="Origem">${esc(/^PUSH/.test(it.fonte) ? 'PUSH' : it.fonte || 'DataJud')}</span></div></div><div class="grow"><b>${esc(it.titulo)}</b>${it.hora ? ` <span class="sub">às ${esc(it.hora)}</span>` : ''}${it.texto && it.fonte === 'Tribunal' ? `<div class="tl-body clamp small" style="margin-top:4px">${nl2br(pubFluido(it.texto))}</div><button class="verMais" data-act="verMais">ver mais ▾</button>` : it.texto ? ` <span class="sub">— ${esc(it.texto)}</span>` : ''}${it.orgao ? `<div class="sub">${esc(it.orgao)}</div>` : ''}</div>
     ${nova ? `<button class="mini" data-act="movConfirmar" data-id="${esc(it.id)}" title="Registrar como andamento">✔ confirmar</button><button class="mini" data-act="monStatus" data-id="${esc(it.id)}" data-st="descartada" title="Descartar">✕</button>`
       : `<span class="tag ${it.status === 'confirmada' ? 'ok' : 'grey'}">${it.status === 'confirmada' ? 'virou andamento' : 'descartada'}</span><button class="mini" data-act="monStatus" data-id="${esc(it.id)}" data-st="nova">↩</button>`}</div>`;
 }
@@ -326,7 +331,7 @@ function movConfirmarLista(l){
   let n = 0;
   l.forEach(it => { const pr = monProc(it); if(!pr){ toast('Processo não cadastrado: ' + it.numero); return; }
     const push = /^PUSH/.test(it.fonte || ''), trib = it.fonte === 'Tribunal';
-    const a = upsert('andamentos', {processoId:pr.id, data:it.data, ...(it.hora ? {hora:it.hora} : {}), ...(it.ordem ? {ordem:it.ordem} : {}), tipo:push ? 'Movimentação (PUSH)' : trib ? 'Movimentação (tribunal)' : 'Movimentação (DataJud)', descricao:trib ? [it.titulo, it.texto].filter(Boolean).join('\n\n') : [it.titulo, push ? '' : it.texto].filter(Boolean).join(' — ') + (it.orgao ? `\n(${it.orgao})` : ''), origem:push ? 'PUSH' : trib ? 'Tribunal' : 'DataJud', monitorId:it.id});
+    const a = upsert('andamentos', {processoId:pr.id, data:it.data, ...(it.hora ? {hora:it.hora} : {}), ...(it.ordem ? {ordem:it.ordem} : {}), tipo:push ? 'Movimentação (PUSH)' : trib ? 'Movimentação (tribunal)' : 'Movimentação (DataJud)', descricao:trib ? [it.titulo, pubFluido(it.texto || '')].filter(Boolean).join('\n\n') : [it.titulo, push ? '' : it.texto].filter(Boolean).join(' — ') + (it.orgao ? `\n(${it.orgao})` : ''), origem:push ? 'PUSH' : trib ? 'Tribunal' : 'DataJud', monitorId:it.id});
     it.status = 'confirmada'; it.andamentoId = a.id; it.processoId = pr.id; n++; });
   save(); if(n) toast(`${n} andamento(s) registrado(s)`); render();
 }

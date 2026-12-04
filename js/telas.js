@@ -20,7 +20,8 @@ function convItem(c, ctx = {}){
 // descrição do andamento: publicações registradas antes da correção ainda têm as quebras fixas do DJEN/Recorte → junta na tela;
 // endereços viram links clicáveis (ex.: sala virtual da audiência)
 function andCorpo(a){
-  const t = a.tipo === 'Publicação / Intimação' && typeof pubFluido === 'function' ? pubFluido(a.descricao) : a.descricao;
+  const d = String(a.descricao || ''), fl = typeof pubFluido === 'function', i = d.indexOf('\n\n');   // tribunal: título + “\n\n” + inteiro teor (só o teor é juntado)
+  const t = !fl ? d : a.tipo === 'Publicação / Intimação' ? pubFluido(d) : a.tipo === 'Movimentação (tribunal)' ? (i < 0 ? pubFluido(d) : d.slice(0, i + 2) + pubFluido(d.slice(i + 2))) : d;
   return nl2br(t).replace(/https?:\/\/[^\s<]+/g, u => { const lim = u.replace(/[.,;:)\]]+$/, ''); return `<a href="${lim}" target="_blank" rel="noopener">${lim}</a>${u.slice(lim.length)}`; });
 }
 function andItem(a){

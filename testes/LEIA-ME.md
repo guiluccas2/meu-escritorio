@@ -14,6 +14,7 @@
 - `tmodhon.js` — modelos de honorários: criar, editar, ordenar (▲▼), excluir, escolha pelo id, aplicar sem mudar contratos antigos, área na Verificação, celular.
 - `tagendaatr.js` — tela inicial: atrasados na Agenda do dia (vermelho) antes dos do dia (laranja), cores dos quadros, sessão em julgamento em verde, financeiro vencido em destaque, Pauta do dia em retrato com os vencidos primeiro, celular.
 - `tpubandamento.js` — “Registrar andamento” da publicação: descrição sem as quebras fixas do DJEN/Recorte, links de audiência inteiros e clicáveis (também nos andamentos antigos).
+- `tmovfluido.js` — movimentação do tribunal (inteiro teor pelo navegador): sem palavras uma por linha nem frases picadas, cabeçalho e itens mantidos, links inteiros (tela, andamento novo e já gravado).
 - `trepproc.js` — ficha do processo: parte menor/incapaz mostra o representante legal (do cadastro e o incluído no processo como “Representante legal de…”).
 - `tfixo.js` — barra fixa das listas (título, pesquisa e opções presos no topo ao rolar; no celular encolhe para só a pesquisa) e fonte 12 pt na impressão/Word das publicações.
 - `tcmpficha.js` — 🖨️ ficha do compromisso com os dados do processo: botão na Agenda, na aba do processo (item e seção) e no cliente; seleção múltipla da Agenda (uma ficha por página); logo no cabeçalho; Word (MHTML com a imagem); celular.
