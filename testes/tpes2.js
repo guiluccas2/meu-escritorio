@@ -46,7 +46,7 @@ await p.click('#mCancel');
 await p.evaluate(()=>{go('#/pessoas');});await p.waitForTimeout(200);await p.fill('[data-f="pes.q"]','152');await p.waitForTimeout(200);console.log('busca 152:', await p.evaluate(()=>document.querySelectorAll('#list tbody tr').length));
 await p.evaluate(()=>{F.proc.q='152.1';go('#/processos');});await p.waitForTimeout(300);console.log('busca processo 152.1:', await p.evaluate(()=>document.querySelectorAll('#list tbody tr').length));
 // lead -> cliente
-await p.evaluate(()=>{const l=upsert('leads',{nome:'Lead X',telefone:'19988887777',origem:'Instagram',status:'Novo'});convertLead(l.id);});await p.waitForTimeout(200);
+await p.evaluate(()=>{const l=upsert('leads',{nome:'Lead X',telefone:'19988887777',origem:'Instagram',status:'Novo'});convertLead(l.id);});await p.waitForTimeout(250);await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(250);
 console.log('lead convertido:', await p.evaluate(()=>{const x=db.pessoas.find(x=>x.nome==='Lead X');return [x.pasta,x.origem,x.telefone].join(' | ');}));
 // mobile
 const m=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const mp=await m.newPage();mp.on('pageerror',e=>errs.push('M '+e.message));

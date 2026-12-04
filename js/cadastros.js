@@ -1040,13 +1040,47 @@ function formTarefaLead(p){
     onDelete: () => { if(!confirm(principal ? 'Excluir este lembrete de contato?\n\nO lead fica sem data de próximo contato.' : 'Excluir esta tarefa?')) return false;
       removeItem('prazos', p.id); if(principal) upsert('leads', {id:l.id, proximoContato:'', prazoId:''}); } });
 }
+// fichas que podem ser o mesmo cliente do lead (mesmo telefone, e-mail ou nome) — a melhor primeiro
+function leadFichasParecidas(l){
+  const tel = digits(l.telefone).slice(-8), em = String(l.email || '').trim().toLowerCase(), nm = norm_s(l.nome).replace(/\s+/g, ' ').trim();
+  const pal = nm.split(' ').filter(x => x.length > 2), out = [];
+  db.pessoas.forEach(p => { let pt = 0; const pn = norm_s(p.nome).replace(/\s+/g, ' ').trim();
+    if(tel.length === 8 && telsDe(p).some(t => digits(t.numero).slice(-8) === tel)) pt += 3;
+    if(em && String(p.email || '').trim().toLowerCase() === em) pt += 3;
+    if(nm && pn === nm) pt += 2; else if(pal.length > 1 && pal[0] === pn.split(' ')[0] && pal.every(w => pn.includes(w))) pt += 1;
+    if(pt) out.push({p, pt}); });
+  return out.sort((x, y) => y.pt - x.pt || x.p.nome.localeCompare(y.p.nome, 'pt-BR')).map(x => x.p);
+}
+// liga o lead à ficha (nova ou já existente): histórico de contatos e tarefas passam a aparecer no cliente
+function leadLigarFicha(l, pid){
+  db.conversas.forEach(c => { if(c.leadId === l.id) c.pessoaId = pid; });
+  db.prazos.forEach(p => { if(p.leadId === l.id && !p.pessoaId) p.pessoaId = pid; });
+  upsert('leads', {id:l.id, status:'Fechado', pessoaId:pid, fechadoEm:l.fechadoEm || today()}); sincronizarLembreteLead(byId('leads', l.id)); save();
+}
 function convertLead(id){
   const l = byId('leads', id); if(!l) return;
   if(l.pessoaId && byId('pessoas', l.pessoaId)) return go('#/pessoa/' + l.pessoaId);
-  if(!confirm(`Converter "${l.nome}" em cliente?\n\nSerá criada a ficha do cliente e todo o histórico de contatos será levado para ela.`)) return;
-  const p = upsert('pessoas', {nome:l.nome, tipo:'Cliente', natureza:'Física', ...novoClienteExtra('Cliente'), telefone:fmtTel(l.telefone || ''), email:l.email || '', origem:l.origem || '', indicacao:l.indicadoPor || '', obs:l.descricao || ''});
-  db.conversas.forEach(c => { if(c.leadId === l.id) c.pessoaId = p.id; });
-  upsert('leads', {id:l.id, status:'Fechado', pessoaId:p.id, fechadoEm:l.fechadoEm || today()}); sincronizarLembreteLead(byId('leads', l.id));
-  toast('Cliente criado'); go('#/pessoa/' + p.id);
+  const par = leadFichasParecidas(l), jaTem = par.length > 0;
+  openForm({title:'✔ Converter em cliente', data:{modo:jaTem ? 'existe' : 'novo', pessoaId:par[0]?.id || ''},
+    fields:[{type:'html', html:`<div class="small" style="margin:-4px 0 10px">🎯 <b>${esc(l.nome)}</b>${l.telefone ? ' · ' + esc(l.telefone) : ''}${l.email ? ' · ' + esc(l.email) : ''}</div>${jaTem ? `<div class="small cvParec" style="margin:0 0 10px;padding:8px;border-radius:8px;background:var(--bg)">🔎 Parece que já existe ficha: ${par.slice(0, 3).map(p => `<b>${esc(p.nome)}</b>${p.pasta ? ' (pasta ' + esc(p.pasta) + ')' : ''}`).join(' · ')}</div>` : ''}`},
+      {k:'modo', label:'Este cliente já está cadastrado no sistema?', type:'radio', full:true, options:[{v:'novo', t:'➕ Não — criar a ficha do cliente'}, {v:'existe', t:'🔗 Sim — ligar à ficha que já existe'}]},
+      {k:'pessoaId', label:'Ficha do cliente', type:'select', full:true, options:() => { const ids = new Set(par.map(p => p.id)); return [...par.map(p => ({v:p.id, t:'⭐ ' + p.nome + (p.pasta ? ` — pasta ${p.pasta}` : '')})), ...pessoasOpts().filter(o => !ids.has(o.v))]; }, emptyLabel:'— escolha a ficha —'},
+      {type:'html', html:'<div class="small muted cvNota"></div>'}],
+    after: f => {
+      const nota = f.querySelector('.cvNota');
+      const upd = () => { const ex = f.querySelector('[name=modo]:checked')?.value === 'existe';
+        f.elements.pessoaId.closest('.fld').style.display = ex ? '' : 'none';
+        nota.textContent = ex ? 'Nada é criado: o lead fica ligado à ficha escolhida, o histórico de contatos e as tarefas passam para ela e só os campos vazios da ficha (telefone, e-mail, origem, indicação) são completados com os dados do lead.'
+          : 'Será criada a ficha do cliente e todo o histórico de contatos será levado para ela.'; };
+      f.querySelectorAll('[name=modo]').forEach(r => r.addEventListener('change', upd)); upd(); },
+    onSave: out => {
+      if(out.modo === 'existe'){
+        const p = byId('pessoas', out.pessoaId); if(!p){ toast('Escolha a ficha do cliente'); return false; }
+        const comp = {}; [['telefone', fmtTel(l.telefone || '')], ['email', l.email || ''], ['origem', l.origem || ''], ['indicacao', l.indicadoPor || ''], ['obs', l.descricao || '']].forEach(([k, v]) => { if(v && !String(p[k] || '').trim()) comp[k] = v; });
+        if(Object.keys(comp).length) upsert('pessoas', {id:p.id, ...comp});
+        leadLigarFicha(l, p.id); toast('🔗 Lead ligado à ficha de ' + p.nome); setTimeout(() => go('#/pessoa/' + p.id), 50); return;
+      }
+      const p = upsert('pessoas', {nome:l.nome, tipo:'Cliente', natureza:'Física', ...novoClienteExtra('Cliente'), telefone:fmtTel(l.telefone || ''), email:l.email || '', origem:l.origem || '', indicacao:l.indicadoPor || '', obs:l.descricao || ''});
+      leadLigarFicha(l, p.id); toast('Cliente criado'); setTimeout(() => go('#/pessoa/' + p.id), 50); } });
 }
 /* ----- Financeiro ----- */
