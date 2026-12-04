@@ -382,6 +382,8 @@ function formReagendamento(){
     onSave: () => { db.meta.painel = {...(db.meta.painel || {}), reag:{ativo:mForm.querySelector('#pReag').checked, tipos:Object.fromEntries([...mForm.querySelectorAll('[data-reag]')].map(x => [x.dataset.reag, x.checked ? 1 : 0]))}};
       save(); toast('Reagendamento automático salvo'); } });
 }
+// lead sem data de próximo contato continua em “📞 Contatos a fazer” nestas etapas (ainda é preciso conversar); Reunião agendada já tem a reunião
+const LEAD_SEM_DATA_CONTATO = ['Em atendimento','Aguardando cliente','Proposta enviada','Follow-up'];
 VIEWS.painel = () => {
   const t = today(), w = addDays(t, 7);
   // prazos e compromissos × contatos (cliente, lead, testemunha…: contatoDe) — cada um no seu quadro
@@ -397,7 +399,7 @@ VIEWS.painel = () => {
     ...ret.filter(c => c.proximaData <= w).map(c => ({d:c.proximaData, late:c.proximaData < t, h:`<div class="li ${c.proximaData < t ? 'late' : c.proximaData === t ? 'today' : ''}"><div class="grow"><b>${esc(c.proximaAcao || 'Retornar ao cliente')}</b> ${tagC(c.pessoaId ? 'Cliente' : 'Lead')}
         <div class="sub">${c.pessoaId ? linkP(c.pessoaId) : linkLead(c.leadId)} · retorno combinado até ${fmtD(c.proximaData)} (<b>${rel(c.proximaData)}</b>)${c.processoId ? ' · 📁 ' + linkProc(c.processoId) : ''}</div></div>
         <button class="mini" data-act="convDone" data-id="${c.id}">feito</button></div>`})),
-    ...leadsAt.filter(l => !leadsComTarefa.has(l.id) && (!l.proximoContato || l.proximoContato <= w)).map(l => ({d:l.proximoContato || '9999', late:!!l.proximoContato && l.proximoContato < t, h:`<div class="li ${l.proximoContato && l.proximoContato < t ? 'late' : l.proximoContato === t ? 'today' : ''}"><div class="grow"><b><a href="#/lead/${l.id}">${esc(l.nome)}</a></b> ${tagC('Lead')} <span class="tag grey">${esc(l.status)}</span>
+    ...leadsAt.filter(l => !leadsComTarefa.has(l.id) && (l.proximoContato ? l.proximoContato <= w : LEAD_SEM_DATA_CONTATO.includes(l.status))).map(l => ({d:l.proximoContato || '9999', late:!!l.proximoContato && l.proximoContato < t, h:`<div class="li ${l.proximoContato && l.proximoContato < t ? 'late' : l.proximoContato === t ? 'today' : ''}"><div class="grow"><b><a href="#/lead/${l.id}">${esc(l.nome)}</a></b> ${tagC('Lead')} <span class="tag grey">${esc(l.status)}</span>
         <div class="sub">${l.proximoContato ? 'contato ' + rel(l.proximoContato) : 'sem data de contato definida'}${l.area ? ' · ' + esc(l.area) : ''}${l.telefone ? ' · ' + wa(l.telefone) : ''}</div></div></div>`}))
   ].sort((a, b) => a.d.localeCompare(b.d));
   const contAtr = cont.filter(x => x.late).length;

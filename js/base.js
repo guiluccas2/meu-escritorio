@@ -418,9 +418,11 @@ function papelNoProcesso(p, pid){
   if(x.polo !== 'ativo' && x.polo !== 'passivo') return x.polo || 'outro';
   const pc = poloCliente(p); return pc && x.polo === pc ? 'litisconsorte' : 'contraria';
 }
+// ativos primeiro; dentro de cada grupo, pasta em ordem crescente (P0001.1, P0001.2, P0019.6 …); sem pasta vai para o fim
 const procOpts = pid => db.processos.filter(p => !pid || envolve(p, pid))
-  .sort((a,b) => (INATIVOS.includes(a.status) - INATIVOS.includes(b.status)) || (a.titulo||'').localeCompare(b.titulo||''))
-  .map(p => ({v:p.id, t:procLabel(p) + (pid ? '' : ' · ' + pessoaNome(p.clienteId))}));
+  .map(p => ({p, c:procCode(p) || '\uffff', i:INATIVOS.includes(p.status) ? 1 : 0}))
+  .sort((a,b) => (a.i - b.i) || a.c.localeCompare(b.c, 'pt-BR', {numeric:true}) || (a.p.titulo||'').localeCompare(b.p.titulo||''))
+  .map(({p}) => ({v:p.id, t:procLabel(p) + (pid ? '' : ' · ' + pessoaNome(p.clienteId))}));
 
 /* ================= FORMULÁRIOS ================= */
 const mForm = document.getElementById('mForm'), modal = document.getElementById('modal');
