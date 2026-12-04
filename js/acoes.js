@@ -200,7 +200,7 @@ const A = {
     db.meta.leadOrdem = m; delete leadOrdemTemp[c]; save(); render(); },
   avisarProc: d => formWhatsProc(d.id),
   newProcVinc: d => { const pp = byId('processos', d.id); if(!pp) return;
-    formProc({clienteId:pp.clienteId, principalId:pp.id, posicao:pp.posicao, area:pp.area, tribunal:pp.tribunal, sistema:pp.sistema, comarca:pp.comarca, partes:JSON.parse(JSON.stringify(pp.partes || [])), advContrario:pp.advContrario}); },
+    formProc({clienteId:pp.clienteId, principalId:pp.id, ...(d.num ? {numero:d.num} : {}), ...(d.tipo ? {tipoVinculo:d.tipo} : {}), posicao:pp.posicao, area:pp.area, tribunal:pp.tribunal, sistema:pp.sistema, comarca:pp.comarca, partes:JSON.parse(JSON.stringify(pp.partes || [])), advContrario:pp.advContrario}); },
   procVinc: (d, el) => { tabs.procVinc = el.checked; render(); },
   mostrarMais: d => { LIM[d.k] = limiteDe(d.k, +d.n) + +d.n; render(); },
   copy: d => { navigator.clipboard?.writeText(d.txt).then(() => toast('Copiado')); },

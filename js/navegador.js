@@ -17,7 +17,7 @@ function navTribunal(p){
     return {sigla:'TJSP', sistema:seg ? 'e-SAJ 2º grau' : 'e-SAJ 1º grau', link};
   }
   // PJe: área logada com o certificado (a consulta pública pede captcha a cada processo)
-  if(j === '5' && tr !== '00') return {sigla:'TRT' + (+tr), sistema:'PJe-JT (área logada)', link:`https://pje.trt${+tr}.jus.br/pjekz/`, como:'pesquise o número na área do advogado; leia a linha do tempo de todas as instâncias (1º e 2º grau) e, se houve recurso de revista, também as movimentações no TST'};
+  if(j === '5' && tr !== '00') return {sigla:'TRT' + (+tr), sistema:'PJe-JT (área logada)', link:`https://pje.trt${+tr}.jus.br/pjekz/`, como:'pesquise o número na área do advogado; leia a linha do tempo de todas as instâncias com este mesmo número (1º e 2º grau) e, se houve recurso de revista, também as movimentações no TST'};
   if(j === '4') return {sigla:'TRF' + (+tr), sistema:'PJe (área logada)', link:+tr === 3 ? (org === '0000' ? 'https://pje2g.trf3.jus.br/pje/Processo/ConsultaProcesso/listView.seam' : 'https://pje1g.trf3.jus.br/pje/Processo/ConsultaProcesso/listView.seam') : '', como:'menu Processo → Consultar processos, pesquise o número e abra os autos (sem entrar em Expedientes)'};
   const uf = (typeof TJ_UF_APP !== 'undefined' && TJ_UF_APP[+tr]) || '';
   return {sigla:j === '8' ? 'TJ' + uf.toUpperCase() : 'Tribunal', sistema:'', link:''};
@@ -41,6 +41,8 @@ function navInstrucoes(lista, completo){
   const sel = lista || navSelecionados(), unico = !!(completo && lista && sel.length === 1);
   // histórico de UM processo (aba Andamentos): a tela de retorno mostra só ele, para o Claude não seguir a lista geral
   const appUrl = location.origin + location.pathname + '#/navegador' + (unico ? '/' + encodeURIComponent(sel[0].p.id) : '');
+  // recursos/incidentes já cadastrados à parte (número próprio): o Claude não deve misturá-los com este processo
+  const vincs = unico ? procFamilia(sel[0].p).filter(x => x.id !== sel[0].p.id && digits(x.numero).length === 20 && digits(x.numero) !== digits(sel[0].p.numero)) : [];
   const linhas = sel.map((x, i) => `${i + 1}) ${mascaraCnj(x.p.numero)} | ${x.t.sigla}${x.t.sistema ? ' – ' + x.t.sistema : ''} | ${completo || !navDesde(x.p) ? 'TODO O HISTÓRICO, desde o início do processo (1ª consulta)' : 'movimentações desde ' + fmtD(navDesde(x.p))} | ${x.p.link || x.t.link || 'use a busca por número do processo no sistema do tribunal'}${x.t.como ? ' (' + x.t.como + ')' : ''}`).join('\n');
   return `${unico ? `TAREFA – HISTÓRICO COMPLETO DE UM ÚNICO PROCESSO (${mascaraCnj(sel[0].p.numero)}) NO SITE DO TRIBUNAL (SOMENTE LEITURA)` : 'TAREFA – ATUALIZAR ANDAMENTOS NOS SITES DOS TRIBUNAIS (SOMENTE LEITURA)'}
 Sou advogado e já estou logado com o meu certificado digital nos sistemas dos tribunais neste Chrome. Escreva em português do Brasil.
@@ -50,8 +52,9 @@ REGRAS (obrigatórias)
 - Não entre nas áreas de Intimações, Expedientes, Citações, Comunicações ou Painel de pendências. Use só a consulta do processo (dados e lista de movimentações).
 - Nunca digite senha, PIN ou dados do certificado. Se aparecer login, captcha ou pedido de PIN, pare e me peça para resolver; depois continue.
 - Prefira sempre a ÁREA LOGADA do sistema (onde entrei com o certificado), que normalmente não tem captcha. Evite a "consulta pública/processual", que pede captcha a cada processo; use-a só se a área logada não encontrar o processo.
-- Se o processo tiver mais de uma instância (1º grau, 2º grau/recurso), leia as movimentações de todas.
-- Se o processo subiu a um TRIBUNAL SUPERIOR (TST, no caso de recurso de revista ou agravo de instrumento em RR; STJ ou STF, nos demais), consulte também as movimentações lá — o número CNJ é o mesmo — e inclua-as no resultado, começando a descrição por "TST – ", "STJ – " ou "STF – ".
+- SÓ O MESMO NÚMERO: traga apenas as movimentações dos autos com o MESMO número CNJ indicado. Recursos que continuam com o mesmo número (ex.: apelação e recurso inominado no cível; recurso ordinário, recurso de revista e agravo de instrumento em recurso de revista na Justiça do Trabalho; recursos previdenciários e federais que sobem sem número novo) fazem parte do processo: leia as movimentações de todas as instâncias com esse número (1º grau, 2º grau, turma recursal).
+- Se o processo subiu a um TRIBUNAL SUPERIOR (TST, STJ ou STF) e lá aparece com o MESMO número CNJ, consulte também as movimentações lá e inclua-as no resultado, começando a descrição por "TST – ", "STJ – " ou "STF – ".
+- NÚMERO PRÓPRIO = OUTRO CADASTRO: recursos, incidentes e ações ligadas que têm número DIFERENTE (ex.: agravo de instrumento no cível, que no Tribunal de Justiça recebe número próprio; embargos de terceiro; cumprimento de sentença ou execução autuados à parte; incidentes em autos apartados; mandado de segurança; carta precatória) são processos independentes, com cadastro próprio. NÃO junte as movimentações deles às deste processo e nunca as anote com o número deste processo. Apenas informe que existem, numa linha: {"numero":"número próprio do recurso/incidente","vinculado":"número deste processo","classe":"Agravo de Instrumento"}. A movimentação do próprio processo que só noticia o recurso (ex.: "Comunicação de interposição de agravo de instrumento") continua sendo deste processo.${unico ? (vincs.length ? `\n- Já cadastrados à parte no Meu Escritório (NÃO consulte agora; cada um tem o seu próprio histórico): ${vincs.map(x => mascaraCnj(x.numero) + (x.tipoVinculo ? ' (' + x.tipoVinculo + ')' : '')).join('; ')}.` : '') : '\n- Se o número próprio do recurso/incidente também estiver na lista desta rodada, ele é consultado separadamente, como um processo à parte.'}
 - Não baixe arquivos. Para ler o texto de um ato, use só a visualização do documento na própria página do processo/autos (linha do tempo ou movimentações), nunca pela área de Expedientes/Intimações.
 - Não altere nada no Meu Escritório além de colar o resultado no campo indicado abaixo.
 
@@ -73,6 +76,7 @@ ENTREGAR O RESULTADO
 {"numero":"0000000-00.0000.0.00.0000","data":"AAAA-MM-DD","hora":"HH:MM","descricao":"nome da movimentação","texto":"inteiro teor do ato (se houver)"}
    (cada movimentação em UMA linha; quebras de linha do texto viram \n)
    Processo sem movimentação nova: {"numero":"...","nada":true}
+   Recurso/incidente com número próprio (sem as movimentações dele): {"numero":"número próprio","vinculado":"número do processo consultado","classe":"Agravo de Instrumento"}
    Processo com problema (não encontrado, sem acesso, captcha, erro): {"numero":"...","erro":"motivo"}
 3. Clique em "Carregar movimentações" e me diga quantas foram carregadas${unico ? ' e se houve problema.\nTerminado este processo, a tarefa acabou: não consulte outros.' : ` e quais processos tiveram problema.
 Para não perder o trabalho, carregue em partes: a cada 5 processos consultados (os textos completos ocupam espaço), cole e carregue o que já tiver.`}`;
@@ -96,12 +100,19 @@ function navImportar(txt, soId){ // soId: tela de um único processo — linhas 
   try{ const j = JSON.parse(t); objs = Array.isArray(j) ? j : [j]; }
   catch(e){ t.split(/\n+/).forEach(l => { const s = l.trim().replace(/,$/, ''); if(!s.startsWith('{')) return; try{ objs.push(JSON.parse(s)); }catch(x){} }); }
   if(!objs.length) return {erro:'Não encontrei linhas no formato esperado ({"numero": …}).'};
-  const ex = new Set(db.monitor.map(m => m.id)), r = {novos:0, repetidos:0, semProc:[], problemas:[], outros:new Set(), consultados:new Set()}, hoje = today();
+  const ex = new Set(db.monitor.map(m => m.id)), r = {novos:0, repetidos:0, semProc:[], problemas:[], outros:new Set(), consultados:new Set(), vinculos:[]}, hoje = today();
+  const vistos = new Set(), pUm = soId ? byId('processos', soId) : null;
   const ult = {...navUlt()};
   // ordem do site no mesmo dia: o tribunal lista em ordem (em geral a mais recente primeiro) e a sequência do dia importa
   // (concluso → sentença → remetido ao DJE). Cada movimentação recebe `ordem` dentro do seu dia (maior = mais recente).
   const ord = navOrdemSite(objs);
   objs.forEach((o, i) => {
+    if(o && o.vinculado){ // recurso/incidente com número próprio: só registra que existe — as movimentações dele vão no cadastro dele, nunca neste
+      const dv = digits(o.numero || ''), dp = digits(o.vinculado), princ = procPorNumero(o.vinculado);
+      if(dv.length !== 20 || dv === dp || vistos.has(dv)) return;
+      if(pUm && (!princ || princ.id !== pUm.id)) return;
+      vistos.add(dv); r.vinculos.push({numero:mascaraCnj(dv), classe:String(o.classe || '').trim().slice(0, 80), principal:princ, proprio:procPorNumero(dv)});
+      return; }
     const pr = procPorNumero(o.numero || ''); const dg = digits(o.numero || '');
     if(!pr){ if(dg) r.semProc.push(o.numero); return; }
     if(soId && pr.id !== soId){ r.outros.add(mascaraCnj(dg)); return; }
@@ -129,13 +140,24 @@ function navImportar(txt, soId){ // soId: tela de um único processo — linhas 
   db.meta.navUlt = ult; setNavCfg({ultRodada:Date.now()}); save();
   return r;
 }
+// classe informada pelo tribunal → tipo de vínculo do cadastro (TIPOS_VINCULO, cadastros.js)
+function navTipoVinculo(c){ const n = norm_s(c || '');
+  return /agravo/.test(n) ? 'Agravo de instrumento' : /cumprimento/.test(n) ? 'Cumprimento de sentença' : /embargo/.test(n) ? 'Embargos' : /execu/.test(n) ? 'Execução' : /incidente|impugna|exce/.test(n) ? 'Incidente' : /recurso|apela|mandado/.test(n) ? 'Recurso' : 'Outro'; }
+// recursos/incidentes com número próprio informados pelo Claude: cada um tem cadastro próprio (vinculado ao principal)
+function navVinculosHtml(l){
+  if(!l || !l.length) return '';
+  return `<div class="navVinc small" style="margin-top:6px">🔗 <b>Com número próprio</b> (os andamentos não entram neste processo — ficam no cadastro de cada um):<ul style="margin:4px 0 0;padding-left:18px">${l.map(v => `<li>${esc(v.numero)}${v.classe ? ' · ' + esc(v.classe) : ''} — ${v.proprio
+    ? `<a href="#/processo/${esc(v.proprio.id)}">${esc(procLabel(v.proprio))}</a>${v.principal && v.proprio.principalId !== v.principal.id ? ' <span class="muted">(cadastrado, mas sem vínculo com o principal)</span>' : ''} <button class="mini" data-act="navHist" data-id="${esc(v.proprio.id)}">🌐 histórico completo</button>`
+    : v.principal ? `não cadastrado <button class="mini" data-act="newProcVinc" data-id="${esc(v.principal.id)}" data-num="${esc(v.numero)}" data-tipo="${esc(navTipoVinculo(v.classe))}">➕ cadastrar vinculado</button>` : 'não cadastrado'}</li>`).join('')}</ul></div>`;
+}
 // #/navegador/<id do processo>: histórico completo de UM processo (botão da aba Andamentos) — sem a lista geral da rodada
 function navUmHtml(p){
   const t = navTribunal(p), ult = navUlt()[digits(p.numero)] || '', c = navCfg();
   return `<h1>🌐 Histórico completo pelo navegador<span class="sp"></span><a class="btn" href="#/processo/${esc(p.id)}">← Processo</a></h1>
   <div class="card"><h2>1. Somente este processo</h2>
     <p><a href="#/processo/${esc(p.id)}"><b>${esc(procLabel(p))}</b></a> · ${esc(mascaraCnj(p.numero))} · ${esc(t.sigla)}${t.sistema ? ` <span class="muted small">${esc(t.sistema)}</span>` : ''}</p>
-    <p class="small muted">Última consulta pelo navegador: ${ult ? fmtD(ult) : 'nunca'}. As instruções pedem <b>todas</b> as movimentações deste processo, desde o início, e nenhum outro processo.</p>
+    <p class="small muted">Última consulta pelo navegador: ${ult ? fmtD(ult) : 'nunca'}. As instruções pedem <b>todas</b> as movimentações deste processo, desde o início, e nenhum outro processo. Recursos com o mesmo número (ex.: apelação, recurso ordinário) entram aqui; recursos e incidentes com <b>número próprio</b> (ex.: agravo de instrumento no cível) têm cadastro próprio, vinculado a este.</p>
+    ${(() => { const v = procFamilia(p).filter(x => x.id !== p.id && digits(x.numero).length === 20 && digits(x.numero) !== digits(p.numero)); return v.length ? `<p class="small">🔗 Vinculados com número próprio: ${v.map(x => `<a href="#/processo/${esc(x.id)}">${esc(procLabel(x))}</a>${x.tipoVinculo ? ` <span class="tag">${esc(x.tipoVinculo)}</span>` : ''} <button class="mini" data-act="navHist" data-id="${esc(x.id)}" title="Instruções só deste processo vinculado">🌐 histórico completo</button>`).join(' · ')}</p>` : ''; })()}
     <div class="toolbar" style="margin:10px 0 0"><button class="btn primary" data-act="navHist" data-id="${esc(p.id)}">📋 Copiar instruções deste processo</button>
       <details style="flex-basis:100%"><summary class="small">ver as instruções</summary><pre class="navPre">${esc(navInstrucoes([{p, t, ult:''}], true))}</pre></details></div></div>
   <div class="card"><h2>2. Resultado da consulta</h2>
@@ -187,8 +209,8 @@ Object.assign(A, {
     const um = (location.hash.match(/^#\/navegador\/(.+)$/) || [])[1], r = navImportar(document.getElementById('navIn').value, um ? decodeURIComponent(um) : ''), out = document.getElementById('navRes');
     if(r.erro){ toast(r.erro); if(out) out.textContent = r.erro; return; }
     const msg = `✅ ${r.novos} movimentação(ões) nova(s) · ${r.consultados.size} processo(s) consultado(s)` + (r.repetidos ? ` · ${r.repetidos} já registrada(s)` : '') + (r.reordenados ? ` · ordem do dia acertada em ${r.reordenados}` : '')
-      + (r.problemas.length ? ` · ⚠️ problemas: ${r.problemas.join('; ')}` : '') + (r.outros.size ? ` · ignorados (outros processos): ${[...r.outros].join(', ')}` : '') + (r.semProc.length ? ` · não cadastrados: ${r.semProc.join(', ')}` : '');
+      + (r.vinculos.length ? ` · ${r.vinculos.length} recurso(s)/incidente(s) com número próprio` : '') + (r.problemas.length ? ` · ⚠️ problemas: ${r.problemas.join('; ')}` : '') + (r.outros.size ? ` · ignorados (outros processos — cada um entra pelo seu próprio histórico): ${[...r.outros].join(', ')}` : '') + (r.semProc.length ? ` · não cadastrados: ${r.semProc.join(', ')}` : '');
     toast(`✅ ${r.novos} movimentação(ões) nova(s) carregada(s)`);
-    render(); const o = document.getElementById('navRes'); if(o) o.innerHTML = esc(msg) + (r.novos ? ' — <a href="#/publicacoes" data-act="tab" data-g="mon" data-tab="mov">ver em Movimentações ›</a>' : '');
+    render(); const o = document.getElementById('navRes'); if(o) o.innerHTML = esc(msg) + (r.novos ? ' — <a href="#/publicacoes" data-act="tab" data-g="mon" data-tab="mov">ver em Movimentações ›</a>' : '') + navVinculosHtml(r.vinculos);
   },
 });
