@@ -103,6 +103,8 @@ function norm(d){
       mot.forEach(v => { if(!its.some(x => x.v === v)) its.splice(Math.max(0, its.findIndex(x => x.v === 'Outro')), 0, {v}); }); d.meta.listas.motivoPerda = its; }
     d.leads.forEach(l => { if(l.motivoPerda) l.motivoPerda = String(l.motivoPerda).trim(); });
     d.meta.leadEtapasV3 = true; }
+  // Google Agenda: prazo processual com pasta no título (como a audiência), se o título desse tipo estiver em branco
+  if(!d.meta.gcalTitPrazoV1){ const g = d.meta.gcal; if(g && g.tituloTipo && !String(g.tituloTipo['Prazo processual'] || '').trim()) g.tituloTipo['Prazo processual'] = '{pasta} - {titulo} - {cliente}'; d.meta.gcalTitPrazoV1 = true; }
   // pastas dos clientes no formato P0000 (152 → P0152)
   if(!d.meta.pastaV2){ d.pessoas.forEach(p => { const v = String(p.pasta || '').trim(), m = v.match(/^[pP]?\s*0*(\d+)$/); if(m) p.pasta = 'P' + String(+m[1]).padStart(4, '0'); }); d.meta.pastaV2 = true; }
   // migração da versão 1 (honorários -> financeiro)
@@ -530,7 +532,9 @@ mForm.addEventListener('click', e => {
     if(!base || !n) return toast('Informe a data inicial e o número de dias');
     const pf = byId('processos', mForm.elements.processoId?.value || mForm.dataset.proc || ''), fed = ehFederal(pf);
     const r = calcPrazo(base, n, box.querySelector('.cTipo').value, fed);
-    mForm.elements[box.dataset.calc].value = r; toast('Prazo final: ' + fmtD(r) + (fed ? ' (com feriados da Justiça Federal)' : ''));
+    // compromisso: o resultado vai para o “Prazo fatal”; a data de início (dia de trabalhar) fica como está. Audiência/perícia (sem fatal) → data
+    let alvo = mForm.elements[box.dataset.calc]; if(box.dataset.calc === 'dataFatal' && alvo?.closest('.fld')?.style.display === 'none') alvo = mForm.elements.data;
+    alvo.value = r; alvo.dispatchEvent(new Event('change', {bubbles:true})); toast((alvo.name === 'dataFatal' ? 'Prazo fatal: ' : 'Prazo final: ') + fmtD(r) + (fed ? ' (com feriados da Justiça Federal)' : ''));
   }
 });
 document.getElementById('mClose').onclick = closeModal;

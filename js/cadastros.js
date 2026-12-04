@@ -431,7 +431,7 @@ function formPrazo(p = {}, depois){
       {k:'horaFim', label:'Hora de término', type:'time'},
       {k:'dataFatal', label:'Prazo fatal (limite para protocolo / distribuição — opcional)', type:'date'},
       {k:'diaInteiro', label:'Dia inteiro (sem horário)', type:'check'},
-      {type:'html', html:calcHtml('data')},
+      {type:'html', html:calcHtml('dataFatal')},
       {k:'lembrete', label:'📅🟢 Criar lembrete na Google Agenda e no WhatsApp (na tela seguinte, em “Salvar e continuar →”)', type:'check', full:true},
       {k:'lembGcal', label:'📅 Criar lembrete na Google Agenda (desmarcado = fica só na agenda do sistema)', type:'check', full:true},
       {k:'modalidade', label:'Audiência presencial ou online?', type:'select', options:['Presencial', 'Online'], emptyLabel:'— escolha —'},
@@ -521,6 +521,8 @@ function formPrazo(p = {}, depois){
         lembretes:mForm._extraVals ? mForm._extraVals().lembretes : (p.lembretes || []), recorr:recLer(mForm), arquivos:mForm._extraVals ? mForm._extraVals().arquivos : (p.arquivos || [])};
       const modo = mForm._modo || 'continuar', lembAntes = p.lembretes || [], relAntes = p.relacionados || [];
       if(p.serieId && p.id && JSON.stringify(SERIE_CAMPOS.map(k => p[k] ?? '')) !== JSON.stringify(SERIE_CAMPOS.map(k => rec[k] ?? ''))) rec._serieProximas = confirm('Este compromisso faz parte de uma série.\n\nOK = aplicar as alterações também às próximas ocorrências\nCancelar = alterar só este');
+      // só o prazo fatal, sem data de início: sem data ele não entra nos dias da agenda nem na Google Agenda — pergunta (a calculadora não mexe na data de início)
+      if(!rec.data && rec.dataFatal && !ehAud(rec) && !rec.concluido && rec.situacao !== 'Realizado' && confirm(`Este compromisso tem prazo fatal (${fmtD(rec.dataFatal)}), mas está sem data de início.\n\nSem data, ele não aparece nos dias da agenda nem vai para a Google Agenda.\n\nOK = usar ${fmtD(rec.dataFatal)} também como data de início\nCancelar = deixar sem data de início`)) rec.data = rec.dataFatal;
       if(rec.diaInteiro){ rec.hora = ''; rec.horaFim = ''; }
       if(rec.dataFim && rec.data && rec.dataFim < rec.data) rec.dataFim = rec.data;
       if(!rec.data) rec.dataFim = '';
@@ -530,7 +532,7 @@ function formPrazo(p = {}, depois){
       rec.concluido = rec.situacao !== 'Pendente'; rec.concluidoEm = rec.concluido ? (p.concluidoEm || today()) : '';
       if(!rec.coluna) rec.coluna = colunaAuto(rec);
       if(rec.tipo === 'Prazo processual' && !rec.dataFatal && rec.data) rec.dataFatal = rec.data;
-      if(rec.tipo !== 'Prazo processual') rec.dataFatal = '';
+      if(ehAud(rec)) rec.dataFatal = '';   // o fatal vale para todo tipo menos audiência (o campo fica escondido nela)
       if(p.data !== rec.data){ rec.reagendadoDe = ''; rec.reagendamentos = 0; }
       let novo = null;
       if(redesignar){

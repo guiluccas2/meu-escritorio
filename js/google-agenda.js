@@ -6,7 +6,7 @@ const LEMB_HORA = [{m:0, t:'no horário do evento'}, {m:10, t:'10 min antes'}, {
 const LEMB_DIA = [{m:360, t:'na véspera às 18h'}, {m:900, t:'na véspera às 9h'}, {m:2340, t:'2 dias antes às 9h'}, {m:9540, t:'1 semana antes às 9h'}];
 const GCAL_PADRAO = {modo:'direto', agenda:'', titulo:'{titulo}', duracao:60, lembPadrao:false, lembH:{60:1, 1440:1}, lembD:{900:1},
   // por tipo: agenda própria e título próprio (em branco = os gerais). Audiência: agenda “Audiências”, cor padrão da própria agenda, título pasta - subtipo - cliente
-  agendaTipo:{'Audiência':'Audiências'}, tituloTipo:{'Audiência':'{pasta} - {subtipo} - {cliente}'},
+  agendaTipo:{'Audiência':'Audiências'}, tituloTipo:{'Audiência':'{pasta} - {subtipo} - {cliente}', 'Prazo processual':'{pasta} - {titulo} - {cliente}'},
   cores:{'Audiência':'', 'Prazo processual':'6', 'Perícia':'3', 'Reunião':'7', 'Diligência':'5', 'Tarefa':'', 'Retorno ao cliente':'2', lead:'10'},
   auto:{'Prazo processual':1, 'Audiência':1, 'Perícia':1, 'Reunião':1, 'Diligência':1, 'Tarefa':0, 'Retorno ao cliente':0, lead:0},
   desc:{partes:1, aud:1, obs:1, fatal:1, whats:1}, concluido:'manter'};
