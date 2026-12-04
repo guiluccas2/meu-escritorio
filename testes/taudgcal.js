@@ -45,9 +45,10 @@ await p.evaluate(()=>gcalSincronizar(true));await p.waitForTimeout(500);
 const o2=ops.find(x=>x.acao==='salvar');console.log('evento presencial:',o2&&{titulo:o2.titulo,local:o2.local,mesmo:!!o2.gcalId});
 if(!o2||o2.local!=='Av. Getúlio Vargas, 21-40 — Bauru'||!/Sala: Sala 3/.test(o2.desc)||/Senha/.test(o2.desc))ERR.push('presencial errado');
 if(o2&&o2.titulo!=='P0152.1 - João Silva')ERR.push('título sem subtipo errado: '+(o2&&o2.titulo));
-// outros tipos continuam com a agenda e o título gerais
+// prazo processual: agenda geral, título com a pasta (como a audiência, pedido do usuário); tarefa continua com o título geral
 const ev=await p.evaluate(pid=>{const x=upsert('prazos',{titulo:'Contestação',tipo:'Prazo processual',processoId:pid,data:addDays(today(),5)});return gcalEvento(x);},pid);
-console.log('prazo:',ev.titulo,'·',ev.agenda);if(ev.titulo!=='Contestação'||ev.agenda!=='Escritório')ERR.push('outros tipos mudaram');
+console.log('prazo:',ev.titulo,'·',ev.agenda);if(ev.titulo!=='P0152.1 - Contestação - João Silva'||ev.agenda!=='Escritório')ERR.push('prazo processual: título/agenda errados');
+const ev2=await p.evaluate(pid=>gcalEvento(upsert('prazos',{titulo:'Separar docs',tipo:'Tarefa',processoId:pid,data:addDays(today(),5)})),pid);if(ev2.titulo!=='Separar docs')ERR.push('tarefa mudou: '+ev2.titulo);
 // mensagem ao cliente com {local} da audiência online
 const msg=await p.evaluate(()=>{const x=db.prazos.find(y=>y.titulo==='Audiência de instrução');return lembMsg({...x,modalidade:'Online'},{msg:'{titulo}{local}'},'João');});
 console.log('mensagem:',msg);if(!/videoconferência \(Zoom\): https:\/\/zoom\.us/.test(msg))ERR.push('mensagem do online sem o link');
