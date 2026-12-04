@@ -1,5 +1,5 @@
 // Agenda: “📆 Programados” dos lembretes de WhatsApp começa fechado (e continua aberto se o usuário abrir);
-// “📞 Contatos a fazer”: lead sem data de contato aparece só em Em atendimento / Aguardando cliente / Proposta enviada / Follow-up
+// “📞 Contatos a fazer”: todo lead sem data de contato aparece, menos Fechado e Perdido
 const {chromium}=require('playwright');const path=require('path');const ERR=[];
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:390,height:900}});
 await ctx.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
@@ -17,7 +17,7 @@ if(d){await p.click('#view .lbProg summary');await p.waitForTimeout(100);await p
   const ab=await p.evaluate(()=>document.querySelector('#view .lbProg').open);if(!ab)ERR.push('Programados fechou sozinho ao redesenhar');}
 await p.evaluate(()=>go('#/'));await p.waitForTimeout(400);
 const txt=await p.evaluate(()=>(document.getElementById('cardContatos')||document.body).textContent);
-const deve=['Em atendimento','Aguardando cliente','Proposta enviada','Follow-up'],nao=['Reunião agendada','Fechado','Perdido'];
+const deve=['Em atendimento','Reunião agendada','Aguardando cliente','Proposta enviada','Follow-up'],nao=['Fechado','Perdido'];
 deve.forEach(s=>{if(!txt.includes('Lead '+s))ERR.push('faltou lead sem data em '+s);});
 nao.forEach(s=>{if(txt.includes('Lead '+s))ERR.push('não devia aparecer lead sem data em '+s);});
 if(txt.includes('Lead Longe'))ERR.push('lead com contato daqui a 30 dias não devia aparecer');
