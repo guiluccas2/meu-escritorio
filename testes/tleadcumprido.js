@@ -107,6 +107,7 @@ const st6=await p.evaluate(()=>mForm.querySelector('[name=status]:checked').valu
 await p.fill('[name=resposta]','Topou contratar');
 await p.click('label.chk:has(input[name=status][value="Fechado"])');if(await vis('proximoContato'))ERR.push('Fechado ainda mostra próximo contato');
 await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(600);
+if(!(await p.$('#mForm [name=modo]')))ERR.push('Fechado não perguntou se o cliente já está cadastrado');else{await p.click('#mForm .mfoot button[type=submit]');await p.waitForTimeout(400);}
 const r6=await p.evaluate(id=>({st:byId('leads',id).status,sr:byId('leads',id).semResposta,pend:db.prazos.filter(x=>x.leadId===id&&!x.concluido).length,cli:!!byId('leads',id).pessoaId}),r1.id);console.log('fechado:',r6);
 if(r6.st!=='Fechado'||r6.sr!==0||r6.pend)ERR.push('Fechado: '+JSON.stringify(r6));
 // depois de cliente: a tarefa usa o formulário completo
