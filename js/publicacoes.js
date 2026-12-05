@@ -25,7 +25,7 @@ function pubDoDjen(x, id, o){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(disp)){ const m = String(x.datadisponibilizacao || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); disp = m ? `${m[3]}-${m[2]}-${m[1]}` : today(); }
   const pr = procPorNumero(num);
   return {id, tipo:'publicacao', fonte:'DJEN', status:'nova', numero:mascaraCnj(num), data:disp, tribunal:x.siglaTribunal || '', orgao:x.nomeOrgao || '',
-    titulo:[x.tipoComunicacao, x.tipoDocumento, x.nomeClasse].filter(Boolean).join(' · '), texto:limparHtml(x.texto).slice(0, 30000), link:x.link || '',
+    titulo:[x.tipoComunicacao, x.tipoDocumento, x.nomeClasse].filter(Boolean).join(' · '), classe:x.nomeClasse || '', texto:limparHtml(x.texto).slice(0, 30000), link:x.link || '',
     processoId:pr?.id || '', oab:`${o.numero}/${o.uf}`, cancelada: x.ativo === false || !!x.data_cancelamento, criadoEm:disp};
 }
 // consulta o DJEN insistindo quando ele está sobrecarregado (429: espera 65 s; erro do servidor: 20 s), até 4 tentativas
@@ -212,6 +212,7 @@ function pubItem(it){
     <div class="sub">${it.data ? `Disponibilizada em <b>${fmtD(it.data)}</b> · publicação em <b>${fmtD(pubDataPub(it))}</b> · prazo começa a contar em <b>${fmtD(pubInicioPrazo(it.data, ehFederal(it.numero || '')))}</b>` : '<span style="color:var(--warn)">⚠️ data de disponibilização não informada — confira no diário</span>'}</div>
     ${nova && (it.andamentoId || it.prazoId) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${it.andamentoId && byId('andamentos', it.andamentoId) ? '<span class="tag ok">✔ andamento registrado</span>' : ''}${it.prazoId && byId('prazos', it.prazoId) ? '<span class="tag ok">✔ prazo criado</span>' : ''}</div>` : ''}
     ${nova && typeof sugestaoHtml === 'function' ? sugestaoHtml(it) : ''}
+    ${nova && typeof recSugPubHtml === 'function' ? recSugPubHtml(it) : ''}
     ${it.texto ? `<div class="tl-body clamp" style="margin-top:6px">${nl2br(pubFluido(it.texto))}</div><button class="verMais" data-act="verMais">ver mais ▾</button>` : ''}
     <div class="toolbar pubOps" style="margin:8px 0 0">${nova ? `
       <button class="btn primary" data-act="pubAnd" data-id="${esc(it.id)}">📄 Registrar andamento</button>

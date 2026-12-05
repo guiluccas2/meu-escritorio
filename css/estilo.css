@@ -874,3 +874,11 @@ body.digAberto{overflow:hidden}
 #lsOvItens{overflow:auto;flex:1;min-height:80px}
 #lsOvItens .lsV{min-width:0}#lsOvItens .lsCad{width:34px;text-align:center}
 .lsOvPe{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}
+/* ⚖️ recursos do processo (js/recursos.js) */
+.recChip{background:var(--priSoft);color:var(--pri);font-weight:600}
+.recV .recL{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.recV .recL.pend b{color:var(--pri)}
+.recSugs{margin:6px 0}.recSug{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--priSoft);border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:13px}.recSug .grow{flex:1;min-width:180px}.recSugB{display:flex;gap:6px}
+.rec-row{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.rec-row label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}.rec-row .rFull{grid-column:1/-1}
+.rec-row .row{display:flex;gap:4px;align-items:center}.rec-row .row select,.rec-row .row input{flex:1;min-width:0}
+@media (max-width:520px){.rec-row{grid-template-columns:1fr}}

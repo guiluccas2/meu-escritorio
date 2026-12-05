@@ -24,4 +24,5 @@
 - `tandordem.js` — movimentações do mesmo dia na ordem do site do tribunal (`ordem` gravado por `navOrdemSite`, lista mais recente primeiro ou mais antiga primeiro; `byAndDesc` em base.js); colar de novo acerta as já registradas.
 - `ttitulo.js` — título das telas: nome comprido quebra linha e os botões ficam no mesmo lugar (computador e celular).
 - `tlistaform.js` — ✏️ ao lado do ＋ nas listas dos formulários: edita a lista por cima do cadastro (renomear segue nos registros e no campo, ocultar, excluir, ordem, repetida recusada, Esc fecha só a janelinha), combo e select; 390 px.
+- `trecursos.js` — ⚖️ recursos do processo: linhas no cadastro com ＋/✏️ das listas, recurso em curso (chip, filtro, seção da ficha), sugestões pelas publicações/andamentos (classe do DJEN, denegado, negar provimento, remessa ao TST, “prazo para interposição” não conta), ignorar, renomear tipo, Verificação, gatilho de workflow; 390 px.
 - `twf.js` — workflows. Demais: compromissos, seleção em lote, processos, pessoas, novidades.

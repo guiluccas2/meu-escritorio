@@ -327,13 +327,18 @@ const LISTAS = [
   {k:'sexo', nome:'Sexo', padrao:['Feminino','Masculino','Prefere não informar'], fixos:[], usos:[['pessoas','sexo']]},
   {k:'profissao', nome:'Profissões / ocupações (sugestões)', padrao:['Auxiliar de produção','Operador(a) de máquinas','Motorista','Vendedor(a)','Auxiliar administrativo','Técnico(a) de enfermagem','Professor(a)','Pedreiro','Empregada doméstica','Do lar','Estudante','Autônomo(a)','Empresário(a)','Servidor(a) público(a)','Aposentado(a)','Desempregado(a)'], fixos:[], usos:[['pessoas','profissao']], sugestao:true},
   {k:'orgaoRG', nome:'Órgãos expedidores do RG', padrao:['SSP','DETRAN','PC','IIRGD','SDS','IFP','SESP','PM','Outro'], fixos:[], usos:[['pessoas','rgOrgao']], sugestao:true},
+  // ⚖️ recursos do processo (js/recursos.js): guardados em p.recursos[] pelo NOME → '@recursos' em renomearOpcao; Verificação em recursos.js
+  {k:'tipoRecurso', nome:'Recursos (tipos)', padrao:['ROT – Recurso Ordinário Trabalhista','RR – Recurso de Revista','AIRR – Agravo de Instrumento em Recurso de Revista','AIRO – Agravo de Instrumento em Recurso Ordinário','AP – Agravo de Petição','E – Embargos à SDI (TST)','Ag – Agravo (interno / regimental)','ED – Embargos de Declaração','RO – Recurso Ordinário','Ap – Apelação','AI – Agravo de Instrumento','RI – Recurso Inominado','PUIL – Pedido de Uniformização','REsp – Recurso Especial','AREsp – Agravo em Recurso Especial','RE – Recurso Extraordinário','ARE – Agravo em Recurso Extraordinário','Recurso administrativo','Outro'], fixos:[], usos:[['@recursos','tipo']]},
+  {k:'quemRecurso', nome:'Recursos: quem recorreu', padrao:['Nosso cliente','Parte contrária','Ambas as partes','Terceiro / Ministério Público'], fixos:['Nosso cliente','Parte contrária'], usos:[['@recursos','quem']]},
+  {k:'ondeRecurso', nome:'Recursos: onde está (sugestões)', padrao:['1º grau (vara)','TRT – turma','TRT – admissibilidade (Vice-Presidência)','TST','TJ – câmara','TJ – admissibilidade (Presidência)','TRF','Turma Recursal','TNU','STJ','STF','Órgão administrativo'], fixos:[], usos:[['@recursos','onde']], sugestao:true},
+  {k:'resRecurso', nome:'Recursos: resultado', padrao:['Pendente','Admitido / recebido','Denegado / inadmitido','Provido','Parcialmente provido','Não provido','Não conhecido','Desistência','Prejudicado'], fixos:['Pendente','Admitido / recebido','Denegado / inadmitido','Provido','Parcialmente provido','Não provido','Não conhecido','Desistência'], usos:[['@recursos','resultado']]},
   {k:'msgs', nome:'Modelos de mensagem (WhatsApp)', especial:'msgs'},
 ];
 const listaDef = k => LISTAS.find(x => x.k === k);
 function listaItens(k){ const d = listaDef(k), m = db.meta.listas?.[k]; return Array.isArray(m) ? m : d.padrao.map(v => ({v})); }
 const L = k => listaItens(k).filter(x => !x.oculto).map(x => x.v);
 ['tipoPessoa','area','statusProc','posicao','canal','tipoPrazo','origemLead','statusLead','forma'].forEach(k => { delete OPT[k]; Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}); });
-['contatoCom','motivoPerda','assuntoLead','tipoServico','statusServ','situacaoServ','localArquivo','origemReceb','tipoDoc','sistema','relacao','tipoAnd','catAtend','subtipo','situacao','atividade','faseProc','situacaoProc','rito','acao','tribunal','comarca','vara','nacionalidade','estadoCivil','sexo','profissao','orgaoRG'].forEach(k => Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}));
+['contatoCom','motivoPerda','assuntoLead','tipoServico','statusServ','situacaoServ','localArquivo','origemReceb','tipoDoc','sistema','relacao','tipoAnd','catAtend','subtipo','situacao','atividade','faseProc','situacaoProc','rito','acao','tribunal','comarca','vara','nacionalidade','estadoCivil','sexo','profissao','orgaoRG','tipoRecurso','quemRecurso','ondeRecurso','resRecurso'].forEach(k => Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}));
 // grava uma lista editada (Configurações › Listas e opções e o ✏️ ao lado das listas nos formulários): renomeia nos registros e nos VINCULOS
 // rows = [{v, orig, vis, id}] na ordem da tela; devolve {erro} ou {renomes}
 function listaGravar(k, rows){
@@ -361,6 +366,7 @@ const renomearChave = (o, de, para) => { if(o && typeof o === 'object' && de in 
 function renomearOpcao(k, de, para){
   vincRenomear(k, de, para);
   (listaDef(k).usos || []).forEach(([col, campo]) => {
+    if(col === '@recursos'){ db.processos.forEach(p => (p.recursos || []).forEach(r => { if(r[campo] === de) r[campo] = para; })); return; }
     if(col === '@relacao'){ db.pessoas.forEach(p => (p.representantes || []).forEach(r => { if(r.relacao === de) r.relacao = para; })); return; }
     db[col].forEach(x => { if(x[campo] === de) x[campo] = para; });
   });
@@ -575,18 +581,23 @@ function lsFormAtualizar(k, ren = new Map()){
     let list = base; if(v !== '' && !list.some(o => String(typeof o === 'object' ? o.v : o) === String(v))) list = [...list, typeof list[0] === 'object' ? {v, t:String(v)} : v];
     el.innerHTML = (fd.empty === false ? '' : `<option value="">${esc(fd.emptyLabel || '')}</option>`) + opts(list, v); el.value = v;
     if(antes !== v) el.dispatchEvent(new Event('change'));
-  });
+  });  // campos montados à mão (ex.: linhas dos recursos): <select data-lista="k" data-vazio="…"> e <datalist data-lista="k">
+  mForm.querySelectorAll(`select[data-lista="${k}"]`).forEach(el => { const antes = el.value, v = ren.get(antes) ?? antes; let list = L(k); if(v && !list.includes(v)) list = [...list, v];
+    el.innerHTML = (el.dataset.vazio != null ? `<option value="">${esc(el.dataset.vazio)}</option>` : '') + opts(list, v); el.value = v; });
+  mForm.querySelectorAll(`datalist[data-lista="${k}"]`).forEach(dl => { dl.innerHTML = L(k).map(o => `<option value="${esc(o)}">`).join(''); });
+  mForm.querySelectorAll('input[list]').forEach(el => { if(el.list?.dataset.lista === k && ren.has(el.value)) el.value = ren.get(el.value); });
 }
 mForm.addEventListener('click', e => {
   if(e.target.id === 'mCancel') closeModal();
   if(e.target.id === 'mDel' && formCfg?.onDelete){ if(formCfg.onDelete() !== false){ closeModal(); render(); } }
   const ac = e.target.closest('[data-addcombo]');
-  if(ac){ const inp = mForm.elements[ac.dataset.campo], v = (inp.value || '').trim() || (prompt('Nova opção para “' + listaDef(ac.dataset.addcombo).nome + '”:') || '').trim(); if(!v) return;
-    addOpcao(ac.dataset.addcombo, v); inp.value = v; const dl = mForm.querySelector('#dl_' + ac.dataset.campo); if(dl && ![...dl.options].some(o => o.value === v)) dl.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">`); toast('“' + v + '” guardado na lista'); }
+  if(ac){ const inp = ac.dataset.campo ? mForm.elements[ac.dataset.campo] : ac.closest('.row').querySelector('input'), v = (inp.value || '').trim() || (prompt('Nova opção para “' + listaDef(ac.dataset.addcombo).nome + '”:') || '').trim(); if(!v) return;
+    addOpcao(ac.dataset.addcombo, v); inp.value = v; const dl = ac.dataset.campo ? mForm.querySelector('#dl_' + ac.dataset.campo) : inp.list; if(dl && ![...dl.options].some(o => o.value === v)) dl.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">`); toast('“' + v + '” guardado na lista'); }
   const edl = e.target.closest('[data-edlista]'); if(edl){ lsEditarNoForm(edl.dataset.edlista, edl.dataset.campo); return; }
   const ao = e.target.closest('[data-addopt]');
   if(ao){ const d = listaDef(ao.dataset.addopt), tp = d.k === 'subtipo' ? mForm.elements.tipo?.value : '', nv = prompt(tp ? `Novo subtipo para “${tp}”:` : 'Nova opção para “' + d.nome + '”:'); if(nv && nv.trim()){ const v = nv.trim(); if(tp && typeof subtipoAdd === 'function') subtipoAdd(tp, v); else addOpcao(d.k, v);
-    const sel = mForm.elements[ao.dataset.campo]; if(![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; sel.dispatchEvent(new Event('change')); toast('Opção incluída'); } }
+    if(!ao.dataset.campo) lsFormAtualizar(d.k);
+    const sel = ao.dataset.campo ? mForm.elements[ao.dataset.campo] : ao.closest('.row').querySelector('select'); if(![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; sel.dispatchEvent(new Event('change')); toast('Opção incluída'); } }
   const npc = e.target.closest('[data-newpc]');
   if(npc){ const campo = npc.dataset.newpc; cadastroCompletoPessoa(npc.dataset.ptipo, (data, s) => { data[campo] = s.id; if(campo === 'clienteId' && 'seq' in data) data.seq = nextSeq(s.id); }); return; }
   const np = e.target.closest('[data-newp]');

@@ -189,6 +189,8 @@ function formProc(p = {}, depois){
       {k:'status', label:'Status', type:'select', options:() => OPT.statusProc, empty:false, lista:'statusProc'},
       {k:'fase', label:'Fase do processo', type:'select', options:() => OPT.faseProc, lista:'faseProc'},
       {k:'situacaoProc', label:'Situação (o que se aguarda)', type:'select', options:() => OPT.situacaoProc, lista:'situacaoProc', full:true},
+      {type:'grupo', label:'⚖️ Recursos', fechado:!(p.recursos || []).length, dica:'RO, RR, AIRR, ED… quem recorreu, onde está e o resultado'},
+      {type:'html', html:`<div class="small muted" style="margin-bottom:6px">Histórico dos recursos deste processo. O pendente mais recente aparece como “⚖️ recurso em curso” na ficha e na lista.</div><div id="recBox"></div><button type="button" class="mini" id="recAdd">+ adicionar recurso</button>`},
       {type:'grupo', label:'📝 Observações'},
       {k:'obs', label:'Observações', type:'textarea', rows:3, full:true},
       {type:'grupo', label:'📌 Marcos do processo', fechado:!(p.marcos || []).length, dica:'citação, liminar, sentença, acórdão, trânsito em julgado…'},
@@ -210,7 +212,8 @@ function formProc(p = {}, depois){
       const dd = formCfg.data || {};
       f.querySelector('#tagsEdW').innerHTML = tagsEditorHtml(dd.tags || []); tagsEditorLigar(f);
       f.querySelector('#marcosBox').innerHTML = (dd.marcos || []).map(marcoRowHtml).join(''); marcosEditorLigar(f);
-      mForm._extraVals = () => ({tags:tagsLer(f), marcos:marcosLer(f)});
+      recursosEditorLigar(f, dd.recursos || []);
+      mForm._extraVals = () => ({tags:tagsLer(f), marcos:marcosLer(f), recursos:recursosLer(f)});
       const fld = n => f.elements[n]?.closest('.fld'), mostra = (n, on) => { const el = fld(n); if(el) el.style.display = on ? '' : 'none'; };
       const pri = f.elements.principalId, vinc = () => mostra('tipoVinculo', !!pri.value); pri.addEventListener('change', vinc); vinc();
       const tipoUpd = () => { const t = f.querySelector('[name=tipoProc]:checked')?.value || 'Judicial', jud = t === 'Judicial';
@@ -268,7 +271,7 @@ function formProc(p = {}, depois){
       partes.forEach(x => { if(novasPessoas.has(x.pessoaId)){ const ps = byId('pessoas', x.pessoaId); if(ps) ps.tipo = TIPO_POR_PAPEL[x.polo] || (x.polo === 'ativo' || x.polo === 'passivo' ? (x.cliente || (pcN && x.polo === pcN) ? 'Cliente' : 'Parte contrária') : 'Outro'); } });
       partes.forEach(x => { const ps = x.cliente && byId('pessoas', x.pessoaId); if(ps && ps.tipo === 'Parte contrária') ps.tipo = 'Cliente'; });   // marcada “também é cliente”
       if(!out.principalId) out.tipoVinculo = '';
-      out.tags = tagsLer(mForm); out.marcos = marcosLer(mForm);
+      out.tags = tagsLer(mForm); out.marcos = marcosLer(mForm); out.recursos = recursosLer(mForm);
       const r = upsert('processos', {...p, ...out, partes}); toast('Salvo'); if(depois) depois(r); else if(!p.id) go('#/processo/' + r.id);
       // "Salvar e avisar o cliente": abre a mensagem pronta com os dados do processo e o link de consulta
       if(mForm._avisarProc){ mForm._avisarProc = false; setTimeout(() => formWhatsProc(r.id), 250); } },

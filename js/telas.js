@@ -147,7 +147,7 @@ const info = (l, v, full) => v ? `<div class="${full ? 'full' : ''}"><span>${esc
 const V = document.getElementById('view');
 const VIEWS = {};
 let listFn = null;
-const F = { pes:{q:'', tipo:'', ord:'pasta'}, proc:{q:'', status:'ativos', area:'', fase:'', tag:'', ord:'pasta'}, conv:{q:'', canal:'', cat:'', ini:'', pend:false}, ag:{vis:'lista', sit:'pend', q:'', tipo:'', per:'todos', de:'', ate:'', atras:false, mostrarConc:false, area:''}, fin:{st:'pend', nat:'', cat:'', mes:'', q:'', agrupar:true}, lead:{q:''}, imp:{trib:''} };
+const F = { pes:{q:'', tipo:'', ord:'pasta'}, proc:{q:'', status:'ativos', area:'', fase:'', rec:'', tag:'', ord:'pasta'}, conv:{q:'', canal:'', cat:'', ini:'', pend:false}, ag:{vis:'lista', sit:'pend', q:'', tipo:'', per:'todos', de:'', ate:'', atras:false, mostrarConc:false, area:''}, fin:{st:'pend', nat:'', cat:'', mes:'', q:'', agrupar:true}, lead:{q:''}, imp:{trib:''} };
 const tabs = { proc:'conv', pes:'conv', fin:'lanc', serv:'prz' };
 
 const PAINEL_PADRAO = {
@@ -692,8 +692,8 @@ VIEWS.processos = () => {
   listFn = () => {
     const f = F.proc, t = today();
     const jIds = f.status === 'julg' ? new Set(julgLista().map(x => x.proc.id)) : null;
-    const l = db.processos.filter(p => !p.servico && (f.status === 'todos' || (f.status === 'ativos' ? !INATIVOS.includes(p.status) : f.status === 'julg' ? jIds.has(p.id) : f.status === 'distrib' ? aDistribuir(p) : p.status === f.status)) && (!f.area || p.area === f.area) && (!f.tag || (p.tags || []).includes(f.tag)) && (!f.fase || p.fase === f.fase)
-      && has(f.q, procCode(p), pastaCurta(byId('pessoas', p.clienteId)?.pasta) + '.' + p.seq, p.numero, digits(p.numero), p.titulo, pessoaNome(p.clienteId), nomesPartes(p), p.vara, p.comarca, p.tribunal, p.sistema, p.outrasPartes, p.resumo, p.situacaoProc, tagsDe(p).map(t => t.nome).join(' ')));
+    const l = db.processos.filter(p => !p.servico && (f.status === 'todos' || (f.status === 'ativos' ? !INATIVOS.includes(p.status) : f.status === 'julg' ? jIds.has(p.id) : f.status === 'distrib' ? aDistribuir(p) : p.status === f.status)) && (!f.area || p.area === f.area) && (!f.tag || (p.tags || []).includes(f.tag)) && (!f.fase || p.fase === f.fase) && recFiltro(p, f.rec)
+      && has(f.q, procCode(p), pastaCurta(byId('pessoas', p.clienteId)?.pasta) + '.' + p.seq, p.numero, digits(p.numero), p.titulo, pessoaNome(p.clienteId), nomesPartes(p), p.vara, p.comarca, p.tribunal, p.sistema, p.outrasPartes, p.resumo, p.situacaoProc, recTxt(recAtual(p)), tagsDe(p).map(t => t.nome).join(' ')));
     const pasta = p => byId('pessoas', p.clienteId)?.pasta, sq = (a, b) => (parseInt(a.seq, 10) || 0) - (parseInt(b.seq, 10) || 0);
     if(!cvOrdenar('processos', l)) l.sort(f.ord === 'semMov' ? (a, b) => (ultAndamento(a) || a.dataDistribuicao || a.dataInicio || '0').localeCompare(ultAndamento(b) || b.dataDistribuicao || b.dataInicio || '0') : f.ord === 'cliente' ? (a, b) => pessoaNome(a.clienteId).localeCompare(pessoaNome(b.clienteId), 'pt-BR') || sq(a, b) : (a, b) => cmpPasta(pasta(a), pasta(b)) || pessoaNome(a.clienteId).localeCompare(pessoaNome(b.clienteId), 'pt-BR') || sq(a, b));
     document.getElementById('list').innerHTML = l.length ? cvTabela('processos', l) : '<div class="card empty">Nenhum processo encontrado.</div>';
@@ -704,6 +704,7 @@ VIEWS.processos = () => {
     <select data-f="proc.status">${opts([{v:'ativos', t:'Em andamento'}, {v:'todos', t:'Todos'}, {v:'julg', t:'⚖️ Aguardando julgamento'}, {v:'distrib', t:'📤 A distribuir'}, ...OPT.statusProc.map(s => ({v:s, t:s}))], F.proc.status)}</select>
     <select data-f="proc.area"><option value="">Todas as áreas</option>${opts(OPT.area, F.proc.area)}</select>
     <select data-f="proc.fase"><option value="">Todas as fases</option>${opts(OPT.faseProc, F.proc.fase || '')}</select>
+    <select data-f="proc.rec" title="Recurso em curso">${opts(recFiltroOpts(), F.proc.rec || '')}</select>
     <select data-f="proc.tag"><option value="">Todas as tags</option>${opts(tagsProc().map(t => ({v:t.id, t:t.nome})), F.proc.tag || '')}</select>
     <select data-f="proc.ord">${opts([{v:'pasta', t:'Ordem: pasta'}, {v:'cliente', t:'Ordem: cliente'}, {v:'semMov', t:'Ordem: há mais tempo sem andamento'}], F.proc.ord)}</select></div>
   <div class="toolbar loteBar"><button class="btn" data-act="cvConfig" data-tab="processos" title="Escolher e ordenar as colunas da lista">👁️ Exibição</button><button class="btn" data-act="xSelTodos" data-col="processos">☑ Selecionar todos</button><button class="btn" data-act="xRelTodos" data-col="processos" data-f="pdf" title="Relatório da lista filtrada">📄 Relatório PDF</button><button class="btn" data-act="xRelTodos" data-col="processos" data-f="xls" title="Planilha da lista filtrada">📊 Excel</button><button class="btn" data-act="xRelTodos" data-col="processos" data-f="doc" title="Arquivo do Word da lista filtrada">📝 Word</button><button class="btn" data-act="andPeriodo" title="Andamentos de todos os processos num período">📄 Andamentos do período</button><span class="sp" style="flex:1"></span>${LEGENDA_STATUS}</div><div id="list"></div>`;
@@ -738,7 +739,7 @@ VIEWS.processo = id => {
   const lim = ultimaLiminar(p), corLim = {'Deferida':'ok', 'Deferida parcialmente':'warn', 'Indeferida':'bad'}[lim?.resultado] || 'grey';
   return `<h1>${code ? `<span class="tag warn">📂 ${esc(code)}</span> ` : ''}${esc(p.titulo || 'Processo')} <button class="tag stTag ${STATUS_COR(p.status)}" data-act="procRapido" data-id="${id}" title="Alteração rápida">${esc(p.status || '')} ✎</button>${p.tipoProc && p.tipoProc !== 'Judicial' ? ` <span class="tag">${esc(p.tipoProc)}</span>` : ''}<span class="sp"></span>
     <button class="btn" data-act="wfManual" data-col="processos" data-id="${id}" title="Executar um workflow neste processo">⚙️</button><button class="btn" data-act="tsIniciarAqui" data-proc="${id}" title="Cronômetro de horas para este processo">⏱️</button><button class="btn" data-act="digAbrir" data-proc="${id}" title="Digitalizar documento para a pasta deste processo no Drive">📷</button><button class="btn" data-act="print">🖨️ Imprimir</button><button class="btn" data-act="editProc" data-id="${id}">Editar dados</button></h1>${monBannerProc(id)}
-  ${tagsDe(p).length || p.area || p.fase || p.situacaoProc || lim ? `<div class="procChips">${areaTag(p.area)}${p.fase ? ` <span class="tag">📍 ${esc(p.fase)}</span>` : ''}${p.situacaoProc ? ` <span class="tag warn">⏳ ${esc(p.situacaoProc)}</span>` : ''}${lim ? ` <span class="tag ${corLim}">Liminar: ${esc(lim.resultado || 'sem resultado')}</span>` : ''} ${tagsHtml(p)}</div>` : ''}
+  ${tagsDe(p).length || p.area || p.fase || p.situacaoProc || lim || recAtual(p) ? `<div class="procChips">${areaTag(p.area)}${p.fase ? ` <span class="tag">📍 ${esc(p.fase)}</span>` : ''}${recAtual(p) ? ' ' + recChip(p) : ''}${p.situacaoProc ? ` <span class="tag warn">⏳ ${esc(p.situacaoProc)}</span>` : ''}${lim ? ` <span class="tag ${corLim}">Liminar: ${esc(lim.resultado || 'sem resultado')}</span>` : ''} ${tagsHtml(p)}</div>` : ''}
   ${p.resumo ? `<div class="card procResumo">📝 ${nl2br(p.resumo)}</div>` : ''}
   <div class="card"><div class="info">
     ${info('Número', `<b>${esc(p.numero || 's/ nº')}</b>${p.numero ? ` <button class="mini" data-act="copy" data-txt="${esc(p.numero)}">copiar</button> <button class="mini" data-act="avisarProc" data-id="${id}" title="Enviar ao cliente os dados do processo e o link de consulta">🟢 enviar ao cliente</button>${p.clienteAvisadoProc === digits(p.numero) ? ' <span class="tag ok">cliente avisado</span>' : ''}` : ''}`)}
@@ -762,6 +763,7 @@ VIEWS.processo = id => {
     ${camposVerHtml('processo', p.extra)}
   </div>
   ${(p.marcos || []).length ? `<details class="procDet" open><summary>📌 Marcos do processo (${p.marcos.length})</summary>${marcosVerHtml(p)}</details>` : ''}
+  ${!p.tipoProc || p.tipoProc !== 'Extrajudicial' || (p.recursos || []).length ? recursosVerHtml(p) : ''}
   ${[['estrategia', '🎯 Estratégia'], ['fatos', '📖 Fatos'], ['pretensoes', '🙋 Pretensões do cliente'], ['fundamentacao', '⚖️ Fundamentação jurídica']].filter(([k]) => p[k]).map(([k, l]) => `<details class="procDet"><summary>${l}</summary><div class="procTxt">${nl2br(p[k])}</div></details>`).join('')}
   </div>
   <div class="card"><div class="tabs">${T('conv', '💬 Conversas com o cliente', convs.length)}${T('and', '📄 Andamentos', ands.length)}${T('prz', '📅 Prazos e compromissos', prz.filter(x => !x.concluido).length)}${T('fin', '💰 Financeiro', avulsos.length + acs.length)}${T('test', '🧑‍⚖️ Testemunhas', (p.testemunhas || []).length)}${T('horas', '⏱️ Horas' + ((m => m ? ' (' + fmtMin(m) + ')' : '')(sum(db.horas.filter(h => h.processoId === id).map(h => h.min)))), null)}${T('tudo', '🕑 Linha do tempo')}</div>${body}</div>`;

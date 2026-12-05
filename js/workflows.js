@@ -9,6 +9,7 @@ const WF_EV = {
   proc_criado:{t:'Ao criar um processo', c:'processos', f:['area', 'acao']},
   proc_fase:{t:'Ao alterar a fase do processo', c:'processos', f:['de', 'para']},
   proc_status:{t:'Ao alterar o status do processo', c:'processos', f:['status']},
+  proc_recurso:{t:'Ao registrar ou decidir um recurso (⚖️)', c:'processos', f:['tipoRec', 'quemRec', 'resRec']},
   serv_criado:{t:'Ao criar um serviço', c:'processos', f:['tipoServ']},
   serv_status:{t:'Ao mudar o status do serviço', c:'processos', f:['statusServ']},
   and_criado:{t:'Ao criar / receber um andamento', c:'andamentos', f:['contem']},
@@ -38,7 +39,7 @@ function wfListaDoCampo(col, campo){
   const L = LISTAS.find(l => (l.usos || []).some(([c, f]) => c === col && f === campo)); return L ? {k:L.k} : null; }
 const wfOpcoesDe = (col, campo) => { const r = wfListaDoCampo(col, campo); return !r ? null : r.ops ? r.ops : r.k === 'subtipo' ? [...new Set(Object.keys({...SUBTIPOS_PADRAO, ...(db.meta.subtiposPorTipo || {})}).flatMap(subtiposDe))] : L(r.k); };
 // onde os workflows guardam valores de listas (pelo nome)
-const WF_LISTA_G = {tipoServ:'tipoServico', statusServ:'statusServ', tipo:'tipoPrazo', subtipo:'subtipo', situacao:'situacao', area:'area', de:'faseProc', para:'faseProc', status:'statusProc', etapa:'statusLead', tipoPessoa:'tipoPessoa'};
+const WF_LISTA_G = {tipoServ:'tipoServico', statusServ:'statusServ', tipo:'tipoPrazo', subtipo:'subtipo', situacao:'situacao', area:'area', de:'faseProc', para:'faseProc', status:'statusProc', etapa:'statusLead', tipoPessoa:'tipoPessoa', tipoRec:'tipoRecurso', quemRec:'quemRecurso', resRec:'resRecurso'};
 const WF_LISTA_P = {ctipo:'tipoPrazo', csub:'subtipo', atipo:'tipoAnd', canal:'canal'};
 VINCULOS.renomear.push((k, de, para) => { let n = 0; const troca = (o, f) => { if(o[f] === de){ o[f] = para; n++; } };
   wfs().forEach(w => { (w.gatilhos || []).forEach(g => { Object.entries(WF_LISTA_G).forEach(([f, lk]) => { if(lk === k) troca(g, f); }); if(g.ev === 'campo_mudou' && wfListaDoCampo(g.col, g.campo)?.k === k) troca(g, 'valor'); });
@@ -94,6 +95,10 @@ function wfCasa(g, c, antes, d){ const ev = WF_EV[g.ev]; if(!ev || (ev.c !== '*'
     case 'serv_status': return d.servico && antes && antes.statusServ !== d.statusServ && (!g.statusServ || d.statusServ === g.statusServ) ? d.statusServ : null;
     case 'proc_criado': return !d.servico && novo && (!g.area || d.area === g.area) && contem(d.titulo, g.acao) ? '' : null;
     case 'proc_fase': return !d.servico && antes && antes.fase !== d.fase && (!g.de || antes.fase === g.de) && (!g.para || d.fase === g.para) ? d.fase : null;
+    case 'proc_recurso': if(d.servico || !antes) return null; {   // recurso novo ou resultado mudou (js/recursos.js); valor = id:resultado (cada decisão dispara uma vez)
+      const a0 = new Map((antes.recursos || []).map(r => [r.id, r])), res = r => r.resultado || 'Pendente';
+      const r = (d.recursos || []).find(r => (!a0.has(r.id) || res(a0.get(r.id)) !== res(r)) && (!g.tipoRec || r.tipo === g.tipoRec) && (!g.quemRec || r.quem === g.quemRec) && (!g.resRec || res(r) === g.resRec));
+      return r ? r.id + ':' + res(r) : null; }
     case 'proc_status': return !d.servico && antes && antes.status !== d.status && (!g.status || d.status === g.status) ? d.status : null;
     case 'and_criado': return novo && contem((d.tipo || '') + ' ' + (d.descricao || ''), g.contem) ? '' : null;
     case 'pub_recebida': return novo && d.tipo === 'publicacao' && contem((d.titulo || '') + ' ' + (d.texto || ''), g.contem) ? '' : null;
@@ -186,7 +191,7 @@ function wfManual(c, id){
 }
 
 /* ----- tela ----- */
-const wfResumoG = g => { const ev = WF_EV[g.ev]; if(!ev) return '?'; const ex = {tipo:g.tipo, subtipo:g.subtipo, situacao:g.situacao, area:g.area, acao:g.acao && `ação contém “${g.acao}”`, de:g.de && 'de ' + g.de, para:g.para && 'para ' + g.para, status:g.status, contem:g.contem && `contém “${g.contem}”`, etapa:g.etapa, resultado:g.resultado, tipoPessoa:g.tipoPessoa,
+const wfResumoG = g => { const ev = WF_EV[g.ev]; if(!ev) return '?'; const ex = {tipo:g.tipo, subtipo:g.subtipo, situacao:g.situacao, area:g.area, acao:g.acao && `ação contém “${g.acao}”`, de:g.de && 'de ' + g.de, para:g.para && 'para ' + g.para, status:g.status, contem:g.contem && `contém “${g.contem}”`, etapa:g.etapa, resultado:g.resultado, tipoRec:g.tipoRec && recSigla(g.tipoRec), quemRec:g.quemRec && 'de ' + g.quemRec, resRec:g.resRec && '→ ' + g.resRec, tipoPessoa:g.tipoPessoa,
   col:WF_COLS[g.col], campo:g.campo && (wfCamposDe(g.col).find(x => x[0] === g.campo)?.[1] || g.campo), valor:g.valor && `= “${g.valor}”`, colM:WF_COLS[g.colM]};
   return ev.t.replace(/…$/, '') + (ev.f.map(k => ex[k]).filter(Boolean).length ? ': ' + ev.f.map(k => ex[k]).filter(Boolean).join(' · ') : ''); };
 const UNID_WF = {dc:'dia(s) corrido(s)', du:'dia(s) útil(eis)', h:'hora(s)'};
@@ -214,6 +219,7 @@ function wfFiltroHtml(g, i){
   return (WF_EV[g.ev]?.f || []).map(k => ({tipo:() => sel('tipo', 'Tipo', OPT.tipoPrazo), subtipo:() => sel('subtipo', 'Subtipo', g.tipo ? subtiposDe(g.tipo) : []), situacao:() => sel('situacao', 'Situação', OPT.situacao, '—'),
     area:() => sel('area', 'Área', OPT.area), acao:() => txt('acao', 'Ação / assunto contém', 'ex.: trabalhista'), de:() => sel('de', 'De', OPT.faseProc), para:() => sel('para', 'Para', OPT.faseProc), status:() => sel('status', 'Para o status', OPT.statusProc),
     tipoServ:() => sel('tipoServ', 'Tipo de serviço', OPT.tipoServico), statusServ:() => sel('statusServ', 'Para o status', OPT.statusServ), contem:() => txt('contem', 'Texto contém (opcional)', 'ex.: sentença, citação, audiência designada'), etapa:() => sel('etapa', 'Etapa', OPT.statusLead, '—'), resultado:() => sel('resultado', 'Resultado', ['Fechado', 'Perdido']), tipoPessoa:() => sel('tipoPessoa', 'Tipo de pessoa', OPT.tipoPessoa),
+    tipoRec:() => sel('tipoRec', 'Recurso', OPT.tipoRecurso), quemRec:() => sel('quemRec', 'Quem recorreu', OPT.quemRecurso), resRec:() => sel('resRec', 'Resultado', OPT.resRecurso, 'registrado ou qualquer resultado'),
     col:() => `<label>Cadastro<select data-gk="col" data-gi="${i}"><option value="">—</option>${opts(Object.entries(WF_COLS).map(([v, t]) => ({v, t})), g.col || '')}</select></label>`,
     campo:() => g.col ? `<label>Campo<select data-gk="campo" data-gi="${i}"><option value="">—</option>${opts(wfCamposDe(g.col).map(([v, t]) => ({v, t})), g.campo || '')}</select></label>` : '',
     valor:() => g.campo && wfOpcoesDe(g.col, g.campo) ? sel('valor', 'Mudar para', wfOpcoesDe(g.col, g.campo), 'qualquer mudança') : txt('valor', 'Mudar para (em branco = qualquer mudança)', ''), colM:() => `<label>Aparece na ficha de<select data-gk="colM" data-gi="${i}"><option value="">qualquer cadastro</option>${opts(Object.entries(WF_COLS).map(([v, t]) => ({v, t})), g.colM || '')}</select></label>`}[k]?.() || '')).join('');

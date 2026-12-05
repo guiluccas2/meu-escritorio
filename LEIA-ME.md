@@ -30,6 +30,7 @@ Endereço: **https://guiluccas2.github.io/meu-escritorio/**
 | `js/google-agenda.js` | Google Agenda: envio direto pelo robô (cria, atualiza e apaga eventos), título, cores e notificações personalizáveis |
 | `js/timesheet.js` | Horas trabalhadas: cronômetro (barra do topo), lançamentos manuais, relatório por cliente/processo/atividade, exportação e ícone da comunicação interna (em breve) |
 | `js/campos.js` | Processos: tags coloridas, cores das áreas, marcos do processo; campos personalizados (processo, cliente, compromisso, lead) |
+| `js/recursos.js` | ⚖️ Recursos do processo (RO, RR, AIRR, ED…): histórico, recurso em curso (chip, filtro, coluna), sugestões sem IA pelas publicações/andamentos, gatilho de workflow |
 | `js/pessoas-campos.js` | Cadastro de pessoas: pasta P0000, máscaras e validação de CPF/CNPJ/RG/telefone, CEP (ViaCEP), cidades (IBGE), telefones extras e contas bancárias |
 | `js/pessoas-mesclar.js` | Mesclar fichas duplicadas (Clientes e partes › 🔀 Mesclar duplicados / ficha › 🔀 Mesclar): sugere pares parecidos, junta dados vazios, passa todos os vínculos para a ficha que fica, backup antes |
 | `js/cadastro-link.js` | Link de cadastro para clientes: gerar e enviar o link, acompanhar, receber e revisar |
