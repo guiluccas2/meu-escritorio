@@ -70,9 +70,9 @@ console.log('série:', await p.evaluate(()=>db.prazos.filter(x=>x.titulo==='Post
 dlg=[];const oc=await p.evaluate(()=>db.prazos.filter(x=>x.titulo==='Postar no feed do Instagram').sort((a,b)=>a.data.localeCompare(b.data))[1].id);
 await p.evaluate(id=>formPrazo(byId('prazos',id)),oc);await p.fill('[name=titulo]','Postar no feed (carrossel)');await p.click('#fpFechar');await p.waitForTimeout(400);
 console.log('série editada:', dlg[0]||'', '|', await p.evaluate(()=>db.prazos.filter(x=>/Postar no feed/.test(x.titulo)).sort((a,b)=>a.data.localeCompare(b.data)).map(x=>x.titulo.includes('carrossel')?'C':'o').join('')));
-// mover para encerrados
-await p.evaluate(()=>{arqEstadoInicial();const c=MP.ed;db.processos.filter(x=>x.clienteId===c.id).forEach(x=>x.status='Encerrado');save();});await p.evaluate(()=>arqVerificar());await p.waitForTimeout(400);
-console.log('mover:', log.filter(x=>x.startsWith('mover')).join(','));
+// pasta do cliente NUNCA é movida no Drive (proibido pelo usuário), nem com todos os processos encerrados
+await p.evaluate(()=>{const c=MP.ed;db.processos.filter(x=>x.clienteId===c.id).forEach(x=>x.status='Encerrado');save();});await p.waitForTimeout(6000);
+console.log('nunca move pasta:', log.filter(x=>x.startsWith('mover')).length===0 && await p.evaluate(()=>typeof arqVerificar==='undefined') ? '✔' : '✘ MOVEU');
 // subtipo novo pelo ＋
 await p.evaluate(()=>A.newPrazo({}));await p.selectOption('[name=tipo]','Perícia');
 await p.click('[data-addopt=subtipo]');await p.waitForTimeout(200);console.log('subtipo novo:', await p.evaluate(()=>subtiposDe('Perícia').includes('Psicológica')&&!subtiposDe('Audiência').includes('Psicológica')));

@@ -157,7 +157,7 @@ async function armGravarIdb(){ const s = ARM.pend; if(s == null) return; ARM.pen
   try{ await (ARM.conn ? armSetJa('db', s) : armSet('db', s)); ARM.idbOk = new Date(); if(ARM.erro){ ARM.erro = ''; if(typeof renderBanner === 'function') renderBanner(); } }
   catch(e){ ARM.erro = 'falha ao gravar no aparelho (' + (e?.name || e?.message || e) + ')'; if(ARM.falhaLS && typeof renderBanner === 'function') renderBanner(); } }
 function salvarAgora(){ clearTimeout(ARM.t); ARM.t = 0; if(ARM.carregando) return; armGravar(JSON.stringify(db));
-  autoFileSave(); updateCounts(); if(typeof driveMarcar === 'function') driveMarcar(); if(typeof gcalAgendar === 'function') gcalAgendar(); if(typeof arqAgendar === 'function') arqAgendar(); }
+  autoFileSave(); updateCounts(); if(typeof driveMarcar === 'function') driveMarcar(); if(typeof gcalAgendar === 'function') gcalAgendar(); }
 function save(){ if(ARM.carregando) return; DBV++; db.meta.updated = new Date().toISOString(); if(!ARM.t) ARM.t = setTimeout(salvarAgora, 0); }
 // ao fechar/trocar de aba: grava o que estiver pendente
 const armFlush = () => { if(ARM.t) salvarAgora(); if(ARM.pend != null){ clearTimeout(ARM.idbT); armGravarIdb(); } };

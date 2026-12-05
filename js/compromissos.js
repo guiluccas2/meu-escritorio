@@ -274,7 +274,7 @@ function arqEditorLigar(f, p, alvoFn = arqAlvo, msgSem){
 function formArqCfg(){
   const c = arqCfg();
   openForm({title:'📁 Arquivos no Google Drive', data:{ativos:c.ativos || '', encerrados:c.encerrados || ''}, fields:[
-    {type:'html', html:`<p class="small" style="margin-top:0">O sistema guarda os arquivos (ex.: ata de audiência) na <b>pasta do cliente</b>, encontrada pelo número: <b>P0159 - Maria</b>. Quando o cliente tem mais de um processo, vai para a subpasta do processo: <b>P0159.1 - …</b>. Se a pasta não existir, ela é criada nesse padrão.<br><br>Quando <b>todos os processos</b> de um cliente ficam encerrados ou arquivados, a pasta dele é <b>movida sozinha para Encerrados</b> (e volta para Ativos se um processo for reaberto).</p>`},
+    {type:'html', html:`<p class="small" style="margin-top:0">O sistema guarda os arquivos (ex.: ata de audiência) na <b>pasta do cliente</b>, encontrada pelo número: <b>P0159 - Maria</b>. Quando o cliente tem mais de um processo, vai para a subpasta do processo: <b>P0159.1 - …</b>. Se a pasta não existir, ela é criada nesse padrão.<br><br>O sistema <b>nunca move, renomeia nem apaga</b> as pastas dos clientes: mudar uma pasta de Ativos para Encerrados é sempre feito por você, no Drive.</p>`},
     {k:'ativos', label:'Link da pasta “Ativos” no Google Drive', req:true, full:true, ph:'https://drive.google.com/drive/folders/…'},
     {k:'encerrados', label:'Link da pasta “Encerrados” no Google Drive', req:true, full:true, ph:'https://drive.google.com/drive/folders/…'},
     {type:'html', html:`<div id="arqCfgSt" class="small"></div>`}],
@@ -284,20 +284,8 @@ function formArqCfg(){
         .catch(e => { st.innerHTML = `<span style="color:var(--bad)">⚠️ ${esc(e.message)}</span>`; });
       return false; }});
 }
-// pasta do cliente vai para Encerrados quando todos os processos estão encerrados (e volta se reabrir)
-const arqEstadoCli = id => { const ps = db.processos.filter(x => x.clienteId === id); return !ps.length ? '' : ps.every(x => INATIVOS.includes(x.status)) ? 'enc' : 'ativ'; };
-function arqEstadoInicial(){ const m = {}; db.pessoas.filter(x => x.pasta).forEach(x => { const e = arqEstadoCli(x.id); if(e) m[x.id] = e; }); db.meta.arqEstado = m; }
-let arqTimer = null, arqBusy = false;
-function arqAgendar(){ clearTimeout(arqTimer); arqTimer = setTimeout(arqVerificar, 5000); }
-async function arqVerificar(){
-  if(arqBusy || !arqCfg().ativos || !monCfg().roboUrl || !navigator.onLine) return; if(!db.meta.arqEstado){ arqEstadoInicial(); save(); return; }
-  const mudar = db.pessoas.filter(x => x.pasta).map(x => ({x, e:arqEstadoCli(x.id)})).filter(({x, e}) => e && db.meta.arqEstado[x.id] !== e);
-  if(!mudar.length) return; arqBusy = true;
-  for(const {x, e} of mudar.slice(0, 10)){ try{ await roboChamar(null, {arqMover:{cliente:x.pasta, nome:x.nome, destino:e}}); db.meta.arqEstado = {...db.meta.arqEstado, [x.id]:e}; save();
-      toast(`📁 Pasta ${x.pasta} movida para ${e === 'enc' ? 'Encerrados' : 'Ativos'}`); }catch(err){ break; } }
-  arqBusy = false;
-}
-setInterval(arqVerificar, 15 * 60e3);
+// O sistema NUNCA move pastas do cliente no Google Drive (proibido pelo usuário). A antiga mudança automática Ativos ↔ Encerrados foi removida.
+function arqEstadoInicial(){ if(db.meta.arqEstado) delete db.meta.arqEstado; }
 
 /* ----- vínculos: compromissos relacionados e conversas ----- */
 function vincHtml(){ return `<label>🔗 Compromissos relacionados</label><div id="vcRel" class="vcList"></div><button type="button" class="mini" id="vcRelAdd">+ vincular compromisso</button>

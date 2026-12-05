@@ -450,11 +450,8 @@ function arqEnviar_(g) {
   const nome = String(g.nome || 'arquivo').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), f = DriveApp.getFolderById(g.pastaId).createFile(Utilities.newBlob(bytes, g.tipo || 'application/octet-stream', nome));
   return { ok: true, arquivo: { id: f.getId(), url: f.getUrl(), nome } };
 }
-function arqMover_(g) {
-  const c = pastaCliente_(g.cliente, g.nome, false); if (!c) return { ok: true, nada: true };
-  const destino = g.destino === 'enc' ? c.raizE : c.raizA; if (c.f.getParents().hasNext() && c.f.getParents().next().getId() === destino.getId()) return { ok: true };
-  c.f.moveTo(destino); return { ok: true, movida: destino.getName() };
-}
+// Proibido pelo usuário: o robô NUNCA move pastas de clientes (Ativos ↔ Encerrados). Pedido antigo é recusado sem mexer em nada.
+function arqMover_(g) { return { ok: false, erro: 'mover pastas está desativado' }; }
 
 // ===================== E-MAILS DE LEMBRETE (enviados pela conta Google deste robô) =====================
 // Aba “Emails”: o app manda a lista de e-mails programados; o robô envia na hora certa (gatilho de 15 min — rode “ativarLembretes”).
