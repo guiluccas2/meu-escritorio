@@ -158,15 +158,8 @@ const A = {
     box.insertAdjacentHTML('beforeend', `<div class="lsItem" data-orig="" ${col ? `data-id="c${Date.now().toString(36)}"` : ''}><button class="mini" data-act="lsUp">▲</button><button class="mini" data-act="lsDown">▼</button><input class="lsV" value="" placeholder="Nova opção"><label class="chk small"><input type="checkbox" class="lsVis" checked> visível</label><button class="mini" data-act="lsDel">🗑 excluir</button></div>`);
     box.lastElementChild.querySelector('.lsV').focus(); },
   lsSalvar: () => {
-    const col = listaSel === 'colunas', rows = [...document.querySelectorAll('#lsItens .lsItem')];
-    const novo = [], vistos = new Set(), renomes = [];
-    for(const r of rows){ const v = r.querySelector('.lsV').value.trim(), o = r.dataset.orig; if(!v) continue;
-      if(vistos.has(v.toLowerCase())) return alert('A opção “' + v + '” está repetida.'); vistos.add(v.toLowerCase());
-      const it = {v}; if(col) it.id = r.dataset.id; if(!r.querySelector('.lsVis').checked) it.oculto = true;
-      if(!col && o && o !== v) renomes.push([o, v]); novo.push(it); }
-    if(!novo.filter(x => !x.oculto).length) return alert('Deixe pelo menos uma opção visível.');
-    renomes.forEach(([a, b]) => renomearOpcao(listaSel, a, b));
-    db.meta.listas = {...(db.meta.listas || {}), [listaSel]:novo}; save(); render(); toast('Lista salva' + (renomes.length ? ` — ${renomes.length} renomeação(ões) aplicada(s) aos registros` : ''));
+    const r = listaGravar(listaSel, lsRowsLer(document.getElementById('lsItens'))); if(r.erro) return alert(r.erro);
+    render(); toast('Lista salva' + (r.renomes.length ? ` — ${r.renomes.length} renomeação(ões) aplicada(s) aos registros` : ''));
   },
   lsPadrao: () => { if(!confirm('Restaurar as opções originais desta lista? Registros já cadastrados não são alterados.')) return; const m = {...(db.meta.listas || {})}; delete m[listaSel]; db.meta.listas = m; save(); render(); },
   lsAddMsg: () => { const m = modelosMsg().map(x => ({...x})); m.push({id:'m' + Date.now().toString(36), v:'Novo modelo', texto:'Olá, {nome}!\n\n'}); db.meta.listas = {...(db.meta.listas || {}), msgs:m}; save(); render(); },

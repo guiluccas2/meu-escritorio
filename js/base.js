@@ -334,6 +334,20 @@ function listaItens(k){ const d = listaDef(k), m = db.meta.listas?.[k]; return A
 const L = k => listaItens(k).filter(x => !x.oculto).map(x => x.v);
 ['tipoPessoa','area','statusProc','posicao','canal','tipoPrazo','origemLead','statusLead','forma'].forEach(k => { delete OPT[k]; Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}); });
 ['contatoCom','motivoPerda','assuntoLead','tipoServico','statusServ','situacaoServ','localArquivo','origemReceb','tipoDoc','sistema','relacao','tipoAnd','catAtend','subtipo','situacao','atividade','faseProc','situacaoProc','rito','acao','tribunal','comarca','vara','nacionalidade','estadoCivil','sexo','profissao','orgaoRG'].forEach(k => Object.defineProperty(OPT, k, {get: () => L(k), enumerable:true}));
+// grava uma lista editada (Configurações › Listas e opções e o ✏️ ao lado das listas nos formulários): renomeia nos registros e nos VINCULOS
+// rows = [{v, orig, vis, id}] na ordem da tela; devolve {erro} ou {renomes}
+function listaGravar(k, rows){
+  const col = k === 'colunas', novo = [], vistos = new Set(), renomes = [];
+  for(const r of rows){ const v = (r.v || '').trim(), o = r.orig || ''; if(!v) continue;
+    if(vistos.has(v.toLowerCase())) return {erro:'A opção “' + v + '” está repetida.'}; vistos.add(v.toLowerCase());
+    const it = {v}; if(col) it.id = r.id; if(!r.vis) it.oculto = true;
+    if(!col && o && o !== v) renomes.push([o, v]); novo.push(it); }
+  if(!novo.filter(x => !x.oculto).length) return {erro:'Deixe pelo menos uma opção visível.'};
+  renomes.forEach(([a, b]) => renomearOpcao(k, a, b));
+  db.meta.listas = {...(db.meta.listas || {}), [k]:novo}; save();
+  return {renomes};
+}
+const lsRowsLer = box => [...box.querySelectorAll('.lsItem')].map(r => ({v:r.querySelector('.lsV').value, orig:r.dataset.orig, vis:r.querySelector('.lsVis').checked, id:r.dataset.id}));
 function addOpcao(k, v){ const its = listaItens(k).map(x => ({...x})); if(!its.some(x => x.v === v)) its.push({v}); else its.forEach(x => { if(x.v === v) delete x.oculto; }); db.meta.listas = {...(db.meta.listas || {}), [k]:its}; save(); }
 /* ===== VÍNCULOS entre módulos =====
    Tudo o que guarda valores de uma lista PELO NOME (workflows, cores/lembretes por tipo na Google Agenda, reagendamento, subtipos…)
@@ -428,6 +442,8 @@ const procOpts = pid => db.processos.filter(p => !pid || envolve(p, pid))
 const mForm = document.getElementById('mForm'), modal = document.getElementById('modal');
 function opts(list, v){ return list.map(o => { const val = typeof o === 'object' ? o.v : o, t = typeof o === 'object' ? o.t : o;
   return `<option value="${esc(val)}" ${String(val) === String(v ?? '') ? 'selected' : ''}>${esc(t)}</option>`; }).join(''); }
+// ✏️ ao lado do ＋: edita a lista ali mesmo, sem sair do cadastro (subtipos são por tipo de compromisso: ficam em Configurações)
+const lsEdBtn = fd => fd.lista && fd.lista !== 'subtipo' && listaDef(fd.lista) && !listaDef(fd.lista).especial ? `<button type="button" class="mini" data-edlista="${fd.lista}" data-campo="${fd.k}" title="Editar a lista: renomear, excluir, ocultar, mudar a ordem">✏️</button>` : '';
 function fieldHtml(fd, v){
   if(fd.type === 'html') return `<div class="fld full">${fd.html}</div>`;
   if(fd.type === 'sect') return `<div class="sect">${esc(fd.label)}</div>`;
@@ -435,7 +451,7 @@ function fieldHtml(fd, v){
   if(fd.type === 'combo'){ // lista de sugestões + digitação livre
     const id = 'f_' + fd.k, val = v ?? fd.def ?? '', list = [...new Set([...(typeof fd.options === 'function' ? fd.options() : fd.options || []), ...(fd.extras ? fd.extras() : [])].filter(Boolean))];
     let inp = `<input name="${fd.k}" id="${id}" list="dl_${fd.k}" value="${esc(val)}" autocomplete="off" ${fd.ph ? `placeholder="${esc(fd.ph)}"` : ''}><datalist id="dl_${fd.k}">${list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
-    if(fd.lista) inp = `<div class="row">${inp}<button type="button" class="mini" data-addcombo="${fd.lista}" data-campo="${fd.k}" title="Guardar o texto digitado como opção da lista (para editar ou remover: Configurações → Listas e opções)">＋</button></div>`;
+    if(fd.lista) inp = `<div class="row">${inp}<button type="button" class="mini" data-addcombo="${fd.lista}" data-campo="${fd.k}" title="Guardar o texto digitado como opção da lista">＋</button>${lsEdBtn(fd)}</div>`;
     return `<div class="fld${fd.full ? ' full' : ''}"><label for="${id}">${esc(fd.label)}${fd.req ? ' *' : ''}</label>${inp}</div>`; }
   const id = 'f_' + fd.k; v = v ?? fd.def ?? '';
   const cls = 'fld' + (fd.full ? ' full' : '');
@@ -447,7 +463,7 @@ function fieldHtml(fd, v){
     let list = typeof fd.options === 'function' ? fd.options() : fd.options;
     if(v !== '' && v != null && !list.some(o => String(typeof o === 'object' ? o.v : o) === String(v))) list = [...list, typeof list[0] === 'object' ? {v, t:String(v)} : v];
     inp = `<select name="${fd.k}" id="${id}">${fd.empty === false ? '' : `<option value="">${esc(fd.emptyLabel || '')}</option>`}${opts(list, v)}</select>`;
-    if(fd.lista) inp = `<div class="row">${inp}<button type="button" class="mini" data-addopt="${fd.lista}" data-campo="${fd.k}" title="Adicionar nova opção a esta lista (para editar ou remover: Configurações → Listas e opções)">＋</button></div>`;
+    if(fd.lista) inp = `<div class="row">${inp}<button type="button" class="mini" data-addopt="${fd.lista}" data-campo="${fd.k}" title="Adicionar nova opção a esta lista">＋</button>${lsEdBtn(fd)}</div>`;
     if(fd.newP) inp = `<div class="row">${inp}<button type="button" class="mini" data-newp="${fd.k}" data-ptipo="${esc(fd.newP)}" title="Cadastrar rapidamente (só o nome)">+ nova</button><button type="button" class="mini" data-newpc="${fd.k}" data-ptipo="${esc(fd.newP)}" title="Abrir o cadastro completo e depois voltar a este formulário">+ completo</button></div>`;
   }
   else inp = `<input name="${fd.k}" id="${id}" type="${fd.type || 'text'}" ${fd.type === 'number' ? 'step="0.01" min="0"' : ''} value="${esc(v)}" ${fd.ph ? `placeholder="${esc(fd.ph)}"` : ''}>`;
@@ -513,12 +529,61 @@ mForm.addEventListener('submit', e => {
   const cfg = formCfg;
   if(cfg.onSave(out) !== false){ closeModal(); render(); }
 });
+/* Editar a lista sem sair do cadastro (✏️ ao lado do ＋): janela por cima do formulário (#lsOv), mesmas regras de Configurações › Listas e opções.
+   Ao salvar: renomeia nos registros (renomearOpcao/VINCULOS), atualiza as opções dos campos desta lista no formulário aberto e mantém o que estava escolhido. */
+const lsOvRow = (x, fixo) => `<div class="lsItem" data-orig="${esc(x.v)}"><button type="button" class="mini" data-lo="up" title="Subir">▲</button><button type="button" class="mini" data-lo="down" title="Descer">▼</button>
+  <input class="lsV" value="${esc(x.v)}" ${fixo ? 'readonly title="Opção protegida"' : 'placeholder="Nova opção"'}><label class="chk small"><input type="checkbox" class="lsVis" ${x.oculto ? '' : 'checked'}> visível</label>
+  ${fixo ? '<span class="lsCad" title="Opção protegida — usada pelo sistema">🔒</span>' : '<button type="button" class="mini" data-lo="del" title="Excluir">🗑</button>'}</div>`;
+function lsEditarNoForm(k, campo){
+  const d = listaDef(k); if(!d) return;
+  document.getElementById('lsOv')?.remove();
+  const ov = document.createElement('div'); ov.id = 'lsOv'; ov.className = 'modal';
+  ov.innerHTML = `<div class="lsOvBox" role="dialog" aria-label="Editar lista"><div class="lsOvHead"><b>✏️ ${esc(d.nome)}</b><span class="sp"></span><button type="button" class="mini" data-lo="fechar" title="Fechar sem salvar">✕</button></div>
+    <div class="small muted" style="margin:4px 0 6px">▲▼ muda a ordem · renomear atualiza os registros que já usam a opção · “visível” desmarcado tira a opção das listas sem mexer no que já foi cadastrado${(d.fixos || []).length ? ' · 🔒 = usada pelo sistema' : ''}.</div>
+    <div id="lsOvItens">${listaItens(k).map(x => lsOvRow(x, (d.fixos || []).includes(x.v))).join('')}</div>
+    <div class="lsOvPe"><button type="button" class="btn" data-lo="add">+ Adicionar opção</button><span class="sp"></span><button type="button" class="btn" data-lo="fechar">Cancelar</button><button type="button" class="btn primary" data-lo="salvar">Salvar</button></div></div>`;
+  document.body.appendChild(ov);
+  const box = ov.querySelector('#lsOvItens'), fechar = () => { ov.remove(); window.removeEventListener('keydown', esc_, true); };
+  const esc_ = e => { if(e.key === 'Escape'){ e.stopPropagation(); e.preventDefault(); fechar(); } };
+  window.addEventListener('keydown', esc_, true);
+  ov.addEventListener('click', e => {
+    if(e.target === ov) return fechar();
+    const b = e.target.closest('[data-lo]'); if(!b) return; const r = b.closest('.lsItem'), a = b.dataset.lo;
+    if(a === 'fechar') return fechar();
+    if(a === 'up' && r.previousElementSibling) box.insertBefore(r, r.previousElementSibling);
+    if(a === 'down' && r.nextElementSibling) box.insertBefore(r.nextElementSibling, r);
+    if(a === 'del' && confirm('Excluir a opção “' + r.querySelector('.lsV').value + '”?\n\nRegistros que já a usam continuam com esse valor.')) r.remove();
+    if(a === 'add'){ box.insertAdjacentHTML('beforeend', lsOvRow({v:''}, false)); box.lastElementChild.dataset.orig = ''; box.lastElementChild.querySelector('.lsV').focus(); }
+    if(a === 'salvar'){
+      const rows = lsRowsLer(box), res = listaGravar(k, rows); if(res.erro) return alert(res.erro);
+      const ren = new Map(res.renomes); fechar(); lsFormAtualizar(k, ren);
+      toast('Lista salva' + (res.renomes.length ? ` — ${res.renomes.length} renomeação(ões) aplicada(s) aos registros` : ''));
+    }
+  });
+  setTimeout(() => box.querySelector('.lsV:not([readonly])')?.focus({preventScroll:true}), 0);
+}
+// redesenha as opções dos campos ligados à lista k no formulário aberto (o valor escolhido segue a renomeação)
+function lsFormAtualizar(k, ren = new Map()){
+  if(!formCfg) return;
+  (formCfg.fields || []).filter(fd => fd.lista === k && fd.k && mForm.elements[fd.k]).forEach(fd => {
+    const el = mForm.elements[fd.k], antes = el.value, v = ren.get(antes) ?? antes;
+    if(formCfg.data && formCfg.data[fd.k] != null && ren.has(formCfg.data[fd.k])) formCfg.data[fd.k] = ren.get(formCfg.data[fd.k]);
+    const base = typeof fd.options === 'function' ? fd.options() : fd.options || [];
+    if(fd.type === 'combo'){
+      const dl = mForm.querySelector('#dl_' + fd.k), list = [...new Set([...base, ...(fd.extras ? fd.extras() : [])].filter(Boolean))];
+      if(dl) dl.innerHTML = list.map(o => `<option value="${esc(o)}">`).join(''); el.value = v; return; }
+    let list = base; if(v !== '' && !list.some(o => String(typeof o === 'object' ? o.v : o) === String(v))) list = [...list, typeof list[0] === 'object' ? {v, t:String(v)} : v];
+    el.innerHTML = (fd.empty === false ? '' : `<option value="">${esc(fd.emptyLabel || '')}</option>`) + opts(list, v); el.value = v;
+    if(antes !== v) el.dispatchEvent(new Event('change'));
+  });
+}
 mForm.addEventListener('click', e => {
   if(e.target.id === 'mCancel') closeModal();
   if(e.target.id === 'mDel' && formCfg?.onDelete){ if(formCfg.onDelete() !== false){ closeModal(); render(); } }
   const ac = e.target.closest('[data-addcombo]');
   if(ac){ const inp = mForm.elements[ac.dataset.campo], v = (inp.value || '').trim() || (prompt('Nova opção para “' + listaDef(ac.dataset.addcombo).nome + '”:') || '').trim(); if(!v) return;
     addOpcao(ac.dataset.addcombo, v); inp.value = v; const dl = mForm.querySelector('#dl_' + ac.dataset.campo); if(dl && ![...dl.options].some(o => o.value === v)) dl.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">`); toast('“' + v + '” guardado na lista'); }
+  const edl = e.target.closest('[data-edlista]'); if(edl){ lsEditarNoForm(edl.dataset.edlista, edl.dataset.campo); return; }
   const ao = e.target.closest('[data-addopt]');
   if(ao){ const d = listaDef(ao.dataset.addopt), tp = d.k === 'subtipo' ? mForm.elements.tipo?.value : '', nv = prompt(tp ? `Novo subtipo para “${tp}”:` : 'Nova opção para “' + d.nome + '”:'); if(nv && nv.trim()){ const v = nv.trim(); if(tp && typeof subtipoAdd === 'function') subtipoAdd(tp, v); else addOpcao(d.k, v);
     const sel = mForm.elements[ao.dataset.campo]; if(![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`); sel.value = v; sel.dispatchEvent(new Event('change')); toast('Opção incluída'); } }
