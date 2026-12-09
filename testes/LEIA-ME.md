@@ -5,6 +5,7 @@
 - `tperf.js` — desempenho com volume grande (rodar à parte: `node tperf.js`; `DOM=1` conta elementos; `PERF=painel,processos` mostra o perfil).
 - `tcel.js` — todas as telas e formulários no tamanho de celular (`FOTOS=1` salva as imagens na pasta temporária).
 - `tarm.js` — gravação no aparelho (dados grandes no IndexedDB, recarregar, fechar logo após editar).
+- `tsalvar.js` — gravação com o banco do aparelho fechado pelo sistema (reabre e tenta de novo), alterações feitas durante a sincronização com o Dropbox e aparelho que abre atrasado em relação ao Dropbox.
 - `tbk.js` — backups automáticos, cópia antes de exclusão em massa, alerta, restaurar e desfazer, retenção.
 - `tvinc.js` — vínculos: renomear opções reflete nos workflows e configurações; verificação do sistema.
 - `taudgcal.js` — audiência na Google Agenda: título pasta - subtipo - cliente, agenda “Audiências”, presencial × online, descrição completa.

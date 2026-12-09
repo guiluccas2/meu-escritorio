@@ -137,21 +137,23 @@ async function driveSync(motivo){
   drive.busy = true; setStatus('sync');
   let repetir = false;
   try{
-    const cfg = driveCfg(), meta = await remoteMeta(), n0 = drive.edits;
+    const cfg = driveCfg(), meta = await remoteMeta(), n0 = drive.edits, atrasado = !!(drive.atrasado || cfg.atrasado);
     if(!meta){
       const snap = JSON.parse(JSON.stringify(db)), r = await remoteUpload(snap, null);
-      setDriveCfg({rev:r.rev}); await idbSet('base', snap);
+      setDriveCfg({rev:r.rev, upd:snap.meta.updated || ''}); await idbSet('base', snap);
       if(drive.edits === n0) setDirty(false);
-    } else if(meta.rev === cfg.rev){
+    } else if(meta.rev === cfg.rev && !atrasado){
       if(isDirty()){
         const snap = JSON.parse(JSON.stringify(db)), r = await remoteUpload(snap, meta.rev);
-        setDriveCfg({rev:r.rev}); await idbSet('base', snap);
+        setDriveCfg({rev:r.rev, upd:snap.meta.updated || ''}); await idbSet('base', snap);
         if(drive.edits === n0) setDirty(false);
       }
     } else {
-      const remote = norm(await remoteDownload()), base = cfg.rev ? await idbGet('base') : null;
+      const remote = norm(await remoteDownload()), sLocal0 = JSON.stringify(db);
+      // aparelho atrasado (a última gravação daqui não ficou no aparelho, mas foi ao Dropbox): a base é o que abriu, assim nada do Dropbox se perde
+      const base = atrasado ? (drive.atrasado || JSON.parse(sLocal0)) : cfg.rev ? await idbGet('base') : null;
       let novo, conflitos = 0;
-      if(base && !isDirty()) novo = remote;
+      if(base && !isDirty() && !atrasado) novo = remote;
       else if(base){ const m = merge3(base, db, remote); novo = m.data; conflitos = m.conflitos; }
       else {
         const temL = COL.some(c => db[c].length), temR = COL.some(c => remote[c].length);
@@ -163,8 +165,11 @@ async function driveSync(motivo){
       const sNovo = JSON.stringify(novo), mudouLocal = sNovo !== JSON.stringify(db);
       let rev = meta.rev;
       if(sNovo !== JSON.stringify(remote)) rev = (await remoteUpload(JSON.parse(sNovo), meta.rev)).rev;
-      setDriveCfg({rev}); await idbSet('base', JSON.parse(sNovo));
-      if(mudouLocal){ db = norm(JSON.parse(sNovo)); armGravar(sNovo); updateCounts(); renderSeguro(); toast('🔄 Dados atualizados com o Dropbox'); }
+      setDriveCfg({rev, upd:novo.meta?.updated || '', atrasado:false}); drive.atrasado = null; await idbSet('base', JSON.parse(sNovo));
+      if(mudouLocal){ let fim = JSON.parse(sNovo);
+        // alterações feitas enquanto a sincronização baixava/enviava: entram por cima do resultado (antes eram descartadas) e vão no próximo envio
+        if(JSON.stringify(db) !== sLocal0){ fim = merge3(JSON.parse(sLocal0), db, fim).data; setDirty(true); }
+        db = norm(fim); armGravar(JSON.stringify(db)); updateCounts(); renderSeguro(); toast('🔄 Dados atualizados com o Dropbox'); }
       if(drive.edits === n0) setDirty(false);
       if(conflitos) setTimeout(() => alert(`Atenção: em ${conflitos} registro(s), o mesmo campo foi alterado neste e em outro aparelho ao mesmo tempo. Nesses campos foi mantida a versão deste aparelho (os demais campos foram juntados) — confira se está tudo certo.`), 200);
     }
@@ -177,6 +182,12 @@ async function driveSync(motivo){
     drive.busy = false;
     if(repetir || (drive.again && drive.status !== 'erro')){ const n = drive.again; setTimeout(() => driveSync('repetir'), 300); if(!repetir) drive.again = 0; }
   }
+}
+// ao abrir: os dados do aparelho são mais antigos que o último envio daqui ao Dropbox (a gravação no aparelho falhou) → a próxima sincronização baixa e junta antes de enviar
+function driveChecarAtraso(){
+  const c = driveCfg(); if(!driveAtivo() || !c.rev) return false;
+  if(c.atrasado || (c.upd && (db.meta.updated || '') < c.upd)){ drive.atrasado = JSON.parse(JSON.stringify(db)); if(!c.atrasado) setDriveCfg({atrasado:true}); return true; }
+  return false;
 }
 async function dbxRetorno(){
   const u = new URL(location.href), code = u.searchParams.get('code'), st = u.searchParams.get('state'), err = u.searchParams.get('error');

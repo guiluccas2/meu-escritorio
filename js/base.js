@@ -130,15 +130,23 @@ function norm(d){
 /* ----- armazenamento: IndexedDB (sem o limite de ~5 MB) + cópia rápida no localStorage enquanto couber -----
    save() só agenda; a gravação acontece uma vez por “rodada” (várias alterações seguidas = uma gravação) e também ao sair da página. */
 const ARM = {carregando:false, t:0, idbT:0, pend:null, falhaLS:false, erro:'', idbOk:null};
-function armIdb(){ return ARM._db || (ARM._db = new Promise((res, rej) => { const r = indexedDB.open('escritorio_dados', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { ARM.conn = r.result; res(r.result); }; r.onerror = () => { ARM._db = null; rej(r.error); }; })); }
+function armIdb(){ return ARM._db || (ARM._db = new Promise((res, rej) => { const r = indexedDB.open('escritorio_dados', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => { const c = r.result; ARM.conn = c; c.onclose = () => armReabrir(c); c.onversionchange = () => { try{ c.close(); }catch(e){} armReabrir(c); }; res(c); };
+  r.onerror = () => { ARM._db = null; rej(r.error); }; })); }
+// conexão perdida (no iPhone o sistema fecha o banco quando o app fica em segundo plano): esquece a conexão para abrir outra na próxima gravação
+function armReabrir(c){ if(c && ARM.conn !== c) return; try{ if(!c && ARM.conn) ARM.conn.close(); }catch(e){} ARM.conn = null; ARM._db = null; }
 async function armGet(k){ const d = await armIdb(); return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
 async function armSet(k, v){ const d = ARM.conn || await armIdb(); return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('gravação cancelada')); }); }
-function armSetJa(k, v){ return new Promise((res, rej) => { const t = ARM.conn.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); try{ t.commit?.(); }catch(e){} t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('gravação cancelada')); }); }   // síncrono até o put
+function armSetJa(k, v){ return new Promise((res, rej) => { if(!ARM.conn) throw new Error('banco fechado'); const t = ARM.conn.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); try{ t.commit?.(); }catch(e){} t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('gravação cancelada')); }); }   // síncrono até o put
 let db = load(); armIdb().catch(() => {});
 function load(){ try{ const s = localStorage.getItem(KEY), d = s && JSON.parse(s); if(d && !d._idb) return norm(d); }catch(e){} ARM.carregando = true; return norm({}); }
 // na abertura: se os dados estão só no IndexedDB (grandes demais para o localStorage), carrega antes de mostrar
 async function armCarregar(){
-  let s = null; try{ s = await armGet('db'); }catch(e){ ARM.erro = 'não foi possível ler o banco de dados do aparelho: ' + e.message; }
+  let s = null, lido = false, err = null;
+  for(let i = 0; i < 3 && !lido; i++){ try{ if(i){ armReabrir(); await new Promise(r => setTimeout(r, 300 * i)); } s = await armGet('db'); lido = true; }catch(e){ err = e; } }
+  if(!lido){ ARM.erro = 'não foi possível ler o banco de dados do aparelho (' + (err?.message || err) + ')';
+    // sem ler os dados guardados, não grava nada por cima (ficaria um banco vazio no lugar do verdadeiro)
+    if(ARM.carregando){ ARM.bloq = true; ARM.erro += ' — feche e abra o programa de novo; nada foi apagado'; return; } }
   if(ARM.carregando){ if(s){ try{ db = norm(JSON.parse(s)); }catch(e){ ARM.erro = 'dados do aparelho ilegíveis'; } } ARM.carregando = false; }
   else if(s){ try{ const d = JSON.parse(s); if((d.meta?.updated || '') > (db.meta.updated || '')) db = norm(d); }catch(e){} }
   if(!s && COL.some(c => db[c].length)) armGravar(JSON.stringify(db));   // 1ª vez: copia para o IndexedDB
@@ -154,14 +162,22 @@ function armGravar(str){
   ARM.pend = str; clearTimeout(ARM.idbT); ARM.idbT = setTimeout(armGravarIdb, ARM.falhaLS ? 0 : 500);
 }
 async function armGravarIdb(){ const s = ARM.pend; if(s == null) return; ARM.pend = null;
-  try{ await (ARM.conn ? armSetJa('db', s) : armSet('db', s)); ARM.idbOk = new Date(); if(ARM.erro){ ARM.erro = ''; if(typeof renderBanner === 'function') renderBanner(); } }
-  catch(e){ ARM.erro = 'falha ao gravar no aparelho (' + (e?.name || e?.message || e) + ')'; if(ARM.falhaLS && typeof renderBanner === 'function') renderBanner(); } }
+  let err = null;
+  // 1ª tentativa na conexão aberta (síncrona: funciona ao fechar a página); falhou → abre outra conexão e tenta de novo
+  for(let i = 0; i < 2; i++){
+    try{ if(i) armReabrir(); await (ARM.conn && !i ? armSetJa('db', s) : armSet('db', s));
+      ARM.idbOk = new Date(); ARM.tent = 0; if(ARM.erro && !ARM.bloq){ ARM.erro = ''; if(typeof renderBanner === 'function') renderBanner(); } return; }
+    catch(e){ err = e; } }
+  ARM.erro = 'falha ao gravar no aparelho (' + (err?.name || err?.message || err) + ')'; if(typeof renderBanner === 'function') renderBanner();
+  // não desiste: tenta de novo em alguns segundos (se nada mais novo chegou nesse meio-tempo)
+  if(ARM.pend == null) ARM.pend = s; ARM.tent = (ARM.tent || 0) + 1; clearTimeout(ARM.idbT); ARM.idbT = setTimeout(armGravarIdb, Math.min(30000, 2000 * ARM.tent)); }
 function salvarAgora(){ clearTimeout(ARM.t); ARM.t = 0; if(ARM.carregando) return; armGravar(JSON.stringify(db));
   autoFileSave(); updateCounts(); if(typeof driveMarcar === 'function') driveMarcar(); if(typeof gcalAgendar === 'function') gcalAgendar(); }
-function save(){ if(ARM.carregando) return; DBV++; db.meta.updated = new Date().toISOString(); if(!ARM.t) ARM.t = setTimeout(salvarAgora, 0); }
+function save(){ if(ARM.carregando) return; DBV++; db.meta.updated = new Date(Math.max(Date.now(), (Date.parse(db.meta.updated || '') || 0) + 1)).toISOString();   // sempre avança (relógios diferentes entre aparelhos)
+  if(!ARM.t) ARM.t = setTimeout(salvarAgora, 0); }
 // ao fechar/trocar de aba: grava o que estiver pendente
 const armFlush = () => { if(ARM.t) salvarAgora(); if(ARM.pend != null){ clearTimeout(ARM.idbT); armGravarIdb(); } };
-addEventListener('pagehide', armFlush); document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') armFlush(); });
+addEventListener('pagehide', armFlush); document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') armFlush(); else if(ARM.erro && !ARM.carregando && !ARM.bloq){ armReabrir(); salvarAgora(); } });   // voltou ao app com gravação pendente: tenta de novo
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 /* índices em memória (refeitos sozinhos a cada gravação): evitam percorrer milhares de registros a cada linha das listas */
 let DBV = 0; const MEMO = {v:-1, db:null, m:{}};

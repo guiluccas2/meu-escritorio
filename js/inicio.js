@@ -4,7 +4,7 @@
 (async function init(){
   try{ navigator.storage?.persist?.(); }catch(e){}
   if(ARM.carregando) document.getElementById('view').innerHTML = '<div class="card empty">Carregando os dados…</div>';
-  await armCarregar(); render();
+  await armCarregar(); if(typeof driveChecarAtraso === 'function') driveChecarAtraso(); render();
   if(typeof wfMigrar === 'function') wfMigrar();
   const voltouDoDropbox = await dbxRetorno();
   setStatus(driveAtivo() ? (isDirty() ? 'sync' : 'ok') : 'off');
